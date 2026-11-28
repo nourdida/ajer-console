@@ -1806,6 +1806,23 @@ export function App() {
     const [adminRole, setAdminRole] = useState<null | 'courier' | 'admin'>(null);
     const [errNote, setErrNote] = useState('');
     const user = useAuthUser();
+    // جلسة قديمة لحساب اتمسح من السيرفر: وقّع خروج فورًا وارجع لشاشة التسجيل بدل ما يعلّق على التحميل
+    useEffect(() => {
+        if (!user) return;
+        let alive = true;
+        user.getIdToken(true).catch((e: any) => {
+            const c = String(e && e.code || '');
+            if (alive && (c.includes('user-token-expired') || c.includes('user-disabled') || c.includes('user-not-found') || c.includes('invalid-user-token'))) {
+                fbSignOut().catch(() => {});
+            }
+        });
+        return () => { alive = false; };
+    }, [user]);
+    const [loadStuck, setLoadStuck] = useState(false);
+    useEffect(() => {
+        const t = window.setTimeout(() => setLoadStuck(true), 20000);
+        return () => window.clearTimeout(t);
+    }, []);
     const profileDoc = useProfile(user ? user.uid : undefined);
     const devices = useDevices();
     const ordersAll = useOrders();
@@ -2033,7 +2050,10 @@ export function App() {
 
     if (user === undefined || (user && profileDoc === undefined) || devices === undefined || ordersAll === undefined) {
         return <FileCard lang="ar" dir="rtl"><div className="nexus-app">
-            <Header title="NEXUS" fact="نسخة 1.8" intro="ثواني وبنجهز حسابك من السيرفر..." />
+            <Header title="NEXUS" fact="نسخة 1.9" intro="ثواني وبنجهز حسابك من السيرفر..." />
+            {loadStuck && <div style={{ textAlign: 'center', padding: '12px 22px 0' }}>
+                <button type="button" className="nd-btn" onClick={() => fbSignOut().catch(() => {})}>التجهيز اتأخر؟ دوس هنا وارجع لشاشة الدخول</button>
+            </div>}
         </div></FileCard>;
     }
     if (!user) return <> <AuthPage /> {SHOT && tracking && (() => {
@@ -2042,6 +2062,14 @@ export function App() {
         return <TrackingDialog listing={tracking} lat={lat} lng={lng} exact={false} onClose={() => setTracking(null)} />;
     })()} </>;
     if (!profile) {
+        // حساب قديم مالهوش بروفايل على السيرفر (اتمسحت بياناته) — سجّل خروجه وارجع لشاشة التسجيل.
+        // حساب جديد لسه عاملها من ثواني بيكمّل بروفايله عادي.
+        const createdMs = user.metadata?.creationTime ? Date.parse(user.metadata.creationTime) : 0;
+        const isFreshSignup = createdMs > 0 && (Date.now() - createdMs) < 10 * 60 * 1000;
+        if (!isFreshSignup) {
+            window.setTimeout(() => fbSignOut().catch(() => {}), 0);
+            return <AuthPage />;
+        }
         return <ProfileForm initial={null} submitLabel="يلا نبدأ" onSave={saveProfile} />;
     }
     return <FileCard lang="ar" dir="rtl">
