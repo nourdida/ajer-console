@@ -1,11 +1,11 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { FileRouter } from '@instinct/files';
-import { App } from './App';
+import { App, SplashGate } from './App';
 import './style.css';
 import './nexus-d.css';
 
-createRoot(document.getElementById('root')!).render(<FileRouter><App /></FileRouter>);
+createRoot(document.getElementById('root')!).render(<FileRouter><SplashGate /><App /></FileRouter>);
 
 // PWA: register service worker (offline shell + faster loads; harmless if unsupported)
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

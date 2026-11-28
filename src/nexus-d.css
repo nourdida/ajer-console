@@ -91,6 +91,10 @@ html[data-theme="light"] {
 .nd-btn2 { display:flex; align-items:center; justify-content:center; gap:8px; background:var(--nd-card); box-shadow:var(--nd-cardshadow); color:var(--nd-ink); font-weight:700; font-size:14px; border-radius:999px; padding:12px; border:0; cursor:pointer; font-family:inherit; text-decoration:none; }
 .nd-or { text-align:center; color:var(--nd-mut); font-size:12px; margin:2px 0; }
 .nd-logo { width:72px; height:72px; border-radius:22px; background:var(--nd-acc2); color:#fff; font-size:34px; font-weight:800; display:flex; align-items:center; justify-content:center; margin:0 auto; box-shadow:0 14px 30px var(--nd-accglow); }
+.nd-wordmark { font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; font-weight:900; direction:ltr; letter-spacing:1px; color:#fff; line-height:1.1; display:inline-block; }
+.nd-wordmark .tm { font-size:.28em; font-weight:700; vertical-align:super; letter-spacing:0; margin-inline-start:3px; opacity:.85; }
+html[data-theme="light"] .nd-wordmark { background:linear-gradient(120deg,#1d4ed8,#3b82f6 55%,#38bdf8); -webkit-background-clip:text; background-clip:text; color:transparent; }
+html[data-theme="light"] .nd-wordmark .tm { opacity:1; }
 .nd-card { background:var(--nd-card); box-shadow:var(--nd-cardshadow); border-radius:20px; padding:14px; }
 .nd-row { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .nd-stars { display:flex; gap:2px; align-items:center; color:var(--nd-accs); }
@@ -200,3 +204,10 @@ body { background: var(--nd-bg); }
 html { scrollbar-width:none; }
 ::-webkit-scrollbar { display:none; }
 .nexus-map-pick .leaflet-control-zoom, .nexus-map-pick .leaflet-control-attribution { display: none; }
+
+.nd-brandmini { font-size: 18px; font-weight: 900; color: var(--nd-text); letter-spacing: 0; position: absolute; left: 50%; transform: translateX(-50%); }
+.nd-brand-lat { font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; font-weight:900; direction:ltr; letter-spacing:1px; font-size:21px; margin-top:-4px; }
+.nd-header { position: relative; }
+.nd-splash { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; background: #0B0920; opacity: 1; transition: opacity .45s ease; }
+.nd-splash.out { opacity: 0; pointer-events: none; }
+.nd-splash-mark { filter: drop-shadow(0 0 42px rgba(199,36,177,.45)); }
