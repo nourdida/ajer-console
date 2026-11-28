@@ -2050,7 +2050,12 @@ export function App() {
 
     if (user === undefined || (user && profileDoc === undefined) || devices === undefined || ordersAll === undefined) {
         return <FileCard lang="ar" dir="rtl"><div className="nexus-app">
-            <Header title="NEXUS" fact="نسخة 1.9" intro="ثواني وبنجهز حسابك من السيرفر..." />
+            <div style={{ minHeight: '72vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+                <div className="nd-logo" style={{ width: 84, height: 84, borderRadius: 26 }}><FlowMark size={52} fill="#fff" /></div>
+                <div style={{ fontFamily: "'Helvetica Neue',Helvetica,Arial,sans-serif", fontWeight: 900, fontSize: 26, letterSpacing: 1, direction: 'ltr' }}>Nexus</div>
+                <div className="nd-note">نسخة 1.9</div>
+                <div className="nd-note">ثواني وبنجهز حسابك من السيرفر...</div>
+            </div>
             {loadStuck && <div style={{ textAlign: 'center', padding: '12px 22px 0' }}>
                 <button type="button" className="nd-btn" onClick={() => fbSignOut().catch(() => {})}>التجهيز اتأخر؟ دوس هنا وارجع لشاشة الدخول</button>
             </div>}
