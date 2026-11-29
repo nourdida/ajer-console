@@ -1,6 +1,7 @@
 // كاميرا حية جوه التطبيق: تصوير مباشر بس، مفيش اختيار من المعرض.
 // وضع liveness (السيلفي): بيطلب يبص يمين وشمال قبل ما يلقط عشان يتأكد إن قدامه شخص حقيقي.
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { loadFaceModels, readLiveFace, faceTurnRatio } from './verify';
 import { HeadTurnTracker } from './turn';
 
@@ -82,7 +83,9 @@ export function LiveCapture({ title, hint, facing, liveness, maxW, onDone, onClo
 
     const back = () => { setShotUrl(''); setPhase('live'); setNote(liveness ? 'قرّب وشك من الدايرة' : hint); };
 
-    return <div style={{ position: 'fixed', inset: 0, zIndex: 90, background: '#0B0920', display: 'flex', flexDirection: 'column', direction: 'rtl' }} role="dialog" aria-modal="true" aria-label={title}>
+    // بورتال على body مباشرة: من غيره الدايالوج بيتقيد بسياق التكديس (z-index) بتاع الصفحة اللي وراه
+    // وشريط الأزرار الثابت تحت (z-index 40) كان بيغطي زرار الالتقاط على الموبايلات الصغيرة.
+    return createPortal(<div style={{ position: 'fixed', inset: 0, zIndex: 90, background: '#0B0920', display: 'flex', flexDirection: 'column', direction: 'rtl' }} role="dialog" aria-modal="true" aria-label={title}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 'calc(env(safe-area-inset-top, 0px) + 14px) 18px 10px', color: '#fff' }}>
             <button type="button" onClick={onClose} aria-label="إلغاء التصوير" style={{ width: 38, height: 38, borderRadius: 12, background: 'rgba(255,255,255,.1)', border: 0, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
@@ -116,5 +119,5 @@ export function LiveCapture({ title, hint, facing, liveness, maxW, onDone, onClo
                         {liveness && <div style={{ marginTop: 10, fontSize: 11.5, color: '#8f88b8' }}>الصورة بتتلقط لوحدها بعد ما تبص يمين وشمال · الفحص بيتم على موبايلك، مفيش فيديو بيتحفظ</div>}
                     </>}
         </div>
-    </div>;
+    </div>, document.body);
 }
