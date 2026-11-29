@@ -1326,6 +1326,8 @@ function ProfileForm({ initial, submitLabel, onSave, onBack, skipMatch }: { init
     });
     const failCounts = useRef({ selfie: 0, idFront: 0 });
     const [needsReview, setNeedsReview] = useState(false);
+    const errRef = useRef<HTMLDivElement | null>(null);
+    useEffect(() => { if (error) errRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, [error]);
     const MAX_PHOTO_FAILS = 3; // بعدها نقبل الصورة والإدارة تراجعها يدوي بدل ما المستخدم يتقفل
     const onCamDone = async (which: 'selfie' | 'idFront' | 'idBack', url: string) => {
         setCamFor(null);
@@ -1428,7 +1430,7 @@ function ProfileForm({ initial, submitLabel, onSave, onBack, skipMatch }: { init
             </div>}
             {initial && <div className="nd-note" style={{ textAlign: 'center' }}>بطاقتك وسيلفي التحقق ثابتين من يوم إنشاء الحساب ومبيتغيروش من هنا.</div>}
             {busy && <div className="nd-note" style={{ textAlign: 'center' }}>بنفحص الصورة...</div>}
-            {error && <div className="nd-err">{error}</div>}
+            {error && <div className="nd-err" ref={errRef}>{error}</div>}
             <div className="nd-note" style={{ textAlign: 'center' }}>صورتك بتطمن أصحاب الأجهزة إنك شخص حقيقي، وسيلفي التحقق والبطاقة مبيشوفهمش أي مستخدم - إدارة التطبيق بس.</div>
         </div>
         {camFor === 'selfie' && <LiveCapture title="سيلفي التحقق" hint="هنطلب منك تبص يمين وشمال عشان نتأكد إنك شخص حقيقي" facing="user" liveness maxW={640} onDone={(url) => onCamDone('selfie', url)} onClose={() => setCamFor(null)} />}
