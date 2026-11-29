@@ -610,11 +610,11 @@ function Icon({ name, size }: { name: IconName; size?: number }) {
     return <svg width={size || 22} height={size || 22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="nexus-icon">{ICON_PATHS[name]}</svg>;
 }
 
-const NAV_TABS: { to: string; icon: IconName; label: string; notch: string; bump: number }[] = [
-    { to: '/', icon: 'home', label: 'الإعلانات', notch: '87.5%', bump: 84 },
-    { to: '/map', icon: 'map', label: 'الخريطة', notch: '62.5%', bump: 59 },
-    { to: '/add', icon: 'plus', label: 'أضف إعلانك', notch: '37.5%', bump: 34 },
-    { to: '/profile', icon: 'user', label: 'حسابك', notch: '12.5%', bump: 9 },
+const NAV_TABS: { to: string; icon: IconName; label: string; pos: number }[] = [
+    { to: '/', icon: 'home', label: 'الإعلانات', pos: 87.5 },
+    { to: '/map', icon: 'map', label: 'الخريطة', pos: 62.5 },
+    { to: '/add', icon: 'plus', label: 'أضف إعلانك', pos: 37.5 },
+    { to: '/profile', icon: 'user', label: 'حسابك', pos: 12.5 },
 ];
 
 function useHashPath() {
@@ -763,10 +763,10 @@ function BottomNav() {
     if (act < 0) act = path === '/orders' ? 3 : 0;
     const t = NAV_TABS[act];
     return <>
-        <nav className="nd-nav" style={{ '--nd-notch': t.notch } as React.CSSProperties} aria-label="صفحات التطبيق">
+        <nav className="nd-nav" style={{ '--nd-pos': t.pos } as React.CSSProperties} aria-label="صفحات التطبيق">
             {NAV_TABS.map((tab, i) => <NavLink key={tab.to} to={tab.to} end={tab.to === '/'} className={i === act ? 'nd-tab on' : 'nd-tab'} aria-label={tab.label}><Icon name={tab.icon} /></NavLink>)}
         </nav>
-        <div className="nd-bump" style={{ '--nd-bump': t.bump } as React.CSSProperties} aria-hidden="true"><Icon name={t.icon} /></div>
+        <div className="nd-bump" style={{ '--nd-pos': t.pos } as React.CSSProperties} aria-hidden="true"><Icon key={act} name={t.icon} /></div>
     </>;
 }
 
