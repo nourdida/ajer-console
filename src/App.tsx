@@ -82,6 +82,8 @@ const PROMO_CODES: Record<string, number> = { NEXUS10: 0.10, WELCOME15: 0.15 };
 // بوابة لوحة الإدارة تجريبية: الباسورد مش مكتوب صريح في الكود، محفوظ الهاش بتاعه بس.
 // ده مستوى أمان النسخة التجريبية؛ الحماية الحقيقية هتبقى على السيرفر (Firebase) في المرحلة الجاية.
 const ADMIN_HASH = 'f2046f537adf32d38c6a8206299b260c30daaa6917986cbcbfccba3d352e9cb2';
+// إيميل الإدارة: حسابه بيدخل دايمًا من غير ما باب المراجعة يقفل عليه (نفس الإيميل في قواعد فايرستور).
+const ADMIN_EMAIL = 'jokerkaled14@gmail.com';
 
 function sha256Sync(input: string): string {
     const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -1290,7 +1292,7 @@ function UserAvatar({ profile, size }: { profile: UserProfile | null; size?: num
     return <Avatar char={profile?.avatar || '🎮'} size={size} />;
 }
 
-function ProfileForm({ initial, submitLabel, onSave, onBack }: { initial: UserProfile | null; submitLabel: string; onSave: (p: UserProfile) => void; onBack?: () => void }) {
+function ProfileForm({ initial, submitLabel, onSave, onBack, skipMatch }: { initial: UserProfile | null; submitLabel: string; onSave: (p: UserProfile) => void; onBack?: () => void; skipMatch?: boolean }) {
     const [name, setName] = useState(initial?.name || '');
     const [age, setAge] = useState(initial?.age || '');
     const [phone, setPhone] = useState(initial?.phone || '');
@@ -1344,7 +1346,8 @@ function ProfileForm({ initial, submitLabel, onSave, onBack }: { initial: UserPr
             if (!idPhoto || !idDesc || !idPhotoBack) { setError('صوّر البطاقة وش وضهر بالكاميرا، الاتنين مطلوبين للأمان.'); return; }
             setError('');
             let verificationStatus: UserProfile['verificationStatus'] = 'verified';
-            if (faceDistance(selfieDesc, idDesc) > MATCH_STRONG) {
+            // حساب الإدارة معفى من باب المراجعة: مطابقة ضعيفة متقفلش عليه.
+            if (!skipMatch && faceDistance(selfieDesc, idDesc) > MATCH_STRONG) {
                 if (retriesRef.current < 2) {
                     retriesRef.current += 1;
                     setSelfie(''); setSelfieDesc(null);
@@ -2100,7 +2103,8 @@ export function App() {
     };
     const saveProfile = (p: UserProfile) => {
         if (!user) return;
-        run(fbSaveProfile(uid, { ...p, email: user.email || '' }), 'البيانات ماتحفظتش. اتأكد من النت وجرب تاني.');
+        const adminEmail = (user.email || '').toLowerCase() === ADMIN_EMAIL;
+        run(fbSaveProfile(uid, { ...p, email: user.email || '', verificationStatus: adminEmail ? 'verified' : p.verificationStatus }), 'البيانات ماتحفظتش. اتأكد من النت وجرب تاني.');
         setEditProfile(false);
     };
     const submitComplaint = (subject: string, detailText: string) => {
@@ -2140,9 +2144,9 @@ export function App() {
             window.setTimeout(() => fbSignOut().catch(() => {}), 0);
             return <AuthPage />;
         }
-        return <ProfileForm initial={null} submitLabel="يلا نبدأ" onSave={saveProfile} />;
+        return <ProfileForm initial={null} submitLabel="يلا نبدأ" onSave={saveProfile} skipMatch={(user.email || '').toLowerCase() === ADMIN_EMAIL} />;
     }
-    if (profile.verificationStatus === 'pending_review' || profile.verificationStatus === 'rejected') {
+    if ((user.email || '').toLowerCase() !== ADMIN_EMAIL && (profile.verificationStatus === 'pending_review' || profile.verificationStatus === 'rejected')) {
         const rejected = profile.verificationStatus === 'rejected';
         return <FileCard lang="ar" dir="rtl"><div className="nexus-app"><div className="nd-page" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', padding: '0 30px', textAlign: 'center', gap: 14 }}>
             <div style={{ fontSize: 54 }}>{rejected ? '⛔' : '🕐'}</div>
