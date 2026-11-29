@@ -1324,20 +1324,32 @@ function ProfileForm({ initial, submitLabel, onSave, onBack, skipMatch }: { init
         img.onerror = () => resolve({ count: 0, descriptor: null });
         img.src = url;
     });
+    const failCounts = useRef({ selfie: 0, idFront: 0 });
+    const [needsReview, setNeedsReview] = useState(false);
+    const MAX_PHOTO_FAILS = 3; // بعدها نقبل الصورة والإدارة تراجعها يدوي بدل ما المستخدم يتقفل
     const onCamDone = async (which: 'selfie' | 'idFront' | 'idBack', url: string) => {
         setCamFor(null);
         if (which === 'idBack') { setIdPhotoBack(url); return; }
         setBusy(true); setError('');
         const read = await readFace(url);
         setBusy(false);
-        if (read.count !== 1 || !read.descriptor) {
-            setError(which === 'selfie'
-                ? 'السيلفي مش واضحة: خلي وشك ناحية الكاميرا وفي نور كويس وجرب تاني.'
-                : 'مش لاقيين صورة الوش على البطاقة: صوّر وش البطاقة كامل وواضح.');
+        if (which === 'selfie') {
+            if (read.count > 1) { setError('صوّر نفسك لوحدك من غير حد جنبك.'); return; }
+            if (read.descriptor) { setSelfie(url); setSelfieDesc(read.descriptor); failCounts.current.selfie = 0; return; }
+            failCounts.current.selfie += 1;
+            if (failCounts.current.selfie >= MAX_PHOTO_FAILS) { setSelfie(url); setSelfieDesc(null); setNeedsReview(true); setError(''); return; }
+            setError(read.count === 0
+                ? 'مش لاقيين وشك في السيلفي: خلي وشك جوه الدايرة وفي نور كويس وجرب تاني.'
+                : 'السيلفي مش واضحة كفاية: ثبّت الموبايل وقرّب وشك من الدايرة وجرب تاني.');
             return;
         }
-        if (which === 'selfie') { setSelfie(url); setSelfieDesc(read.descriptor); }
-        else { setIdPhoto(url); setIdDesc(read.descriptor); }
+        // وش البطاقة: بنقبل أوضح وش حتى لو فيه وشوش تانية في الخلفية
+        if (read.descriptor) { setIdPhoto(url); setIdDesc(read.descriptor); failCounts.current.idFront = 0; return; }
+        failCounts.current.idFront += 1;
+        if (failCounts.current.idFront >= MAX_PHOTO_FAILS) { setIdPhoto(url); setIdDesc(null); setNeedsReview(true); setError(''); return; }
+        setError(read.count === 0
+            ? 'مش لاقيين الوش على البطاقة: قرّب الكاميرا من صورتك في البطاقة وخليها في نور كويس من غير لمعة.'
+            : 'صورة الوش في البطاقة مش واضحة كفاية: قرّب أكتر وتجنّب اللمعة وجرب تاني.');
     };
     const save = () => {
         const a = parseInt(age, 10);
@@ -1347,12 +1359,14 @@ function ProfileForm({ initial, submitLabel, onSave, onBack, skipMatch }: { init
         if (address.trim().length < 3) { setError('اكتب عنوانك (المنطقة والحي).'); return; }
         if (!photo) { setError('ضيف صورتك الشخصية الأول، مطلوبة للأمان.'); return; }
         if (!initial) {
-            if (!selfie || !selfieDesc) { setError('صوّر سيلفي التحقق بالكاميرا الأول.'); return; }
-            if (!idPhoto || !idDesc || !idPhotoBack) { setError('صوّر البطاقة وش وضهر بالكاميرا، الاتنين مطلوبين للأمان.'); return; }
+            if (!selfie) { setError('صوّر سيلفي التحقق بالكاميرا الأول.'); return; }
+            if (!idPhoto || !idPhotoBack) { setError('صوّر البطاقة وش وضهر بالكاميرا، الاتنين مطلوبين للأمان.'); return; }
             setError('');
             let verificationStatus: UserProfile['verificationStatus'] = 'verified';
+            // صورة اتقبلت من غير بصمة وجه واضحة (بعد محاولات كتير): الإدارة تراجعها يدوي بدل ما المستخدم يتقفل.
+            if (!skipMatch && needsReview) verificationStatus = 'pending_review';
             // حساب الإدارة معفى من باب المراجعة: مطابقة ضعيفة متقفلش عليه.
-            if (!skipMatch && faceDistance(selfieDesc, idDesc) > MATCH_STRONG) {
+            else if (!skipMatch && selfieDesc && idDesc && faceDistance(selfieDesc, idDesc) > MATCH_STRONG) {
                 if (retriesRef.current < 2) {
                     retriesRef.current += 1;
                     setSelfie(''); setSelfieDesc(null);
@@ -1417,9 +1431,9 @@ function ProfileForm({ initial, submitLabel, onSave, onBack, skipMatch }: { init
             {error && <div className="nd-err">{error}</div>}
             <div className="nd-note" style={{ textAlign: 'center' }}>صورتك بتطمن أصحاب الأجهزة إنك شخص حقيقي، وسيلفي التحقق والبطاقة مبيشوفهمش أي مستخدم - إدارة التطبيق بس.</div>
         </div>
-        {camFor === 'selfie' && <LiveCapture title="سيلفي التحقق" hint="هنطلب منك تبص يمين وشمال عشان نتأكد إنك شخص حقيقي" facing="user" liveness maxW={480} onDone={(url) => onCamDone('selfie', url)} onClose={() => setCamFor(null)} />}
-        {camFor === 'idFront' && <LiveCapture title="وش البطاقة" hint="صوّر وش البطاقة كامل وواضح في نور كويس" facing="environment" maxW={480} onDone={(url) => onCamDone('idFront', url)} onClose={() => setCamFor(null)} />}
-        {camFor === 'idBack' && <LiveCapture title="ضهر البطاقة" hint="صوّر ضهر البطاقة كامل" facing="environment" maxW={480} onDone={(url) => onCamDone('idBack', url)} onClose={() => setCamFor(null)} />}
+        {camFor === 'selfie' && <LiveCapture title="سيلفي التحقق" hint="هنطلب منك تبص يمين وشمال عشان نتأكد إنك شخص حقيقي" facing="user" liveness maxW={640} onDone={(url) => onCamDone('selfie', url)} onClose={() => setCamFor(null)} />}
+        {camFor === 'idFront' && <LiveCapture title="وش البطاقة" hint="صوّر وش البطاقة كامل وواضح في نور كويس، وقرّب من صورتك" facing="environment" maxW={896} onDone={(url) => onCamDone('idFront', url)} onClose={() => setCamFor(null)} />}
+        {camFor === 'idBack' && <LiveCapture title="ضهر البطاقة" hint="صوّر ضهر البطاقة كامل" facing="environment" maxW={896} onDone={(url) => onCamDone('idBack', url)} onClose={() => setCamFor(null)} />}
         <div className="nd-bottombar">
             <button type="button" className="nd-btn" onClick={save} disabled={busy}>{submitLabel}</button>
         </div>
