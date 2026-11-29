@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.GeolocationPermissions;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -27,6 +28,10 @@ public class MainActivity extends Activity {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
         }
+        // إذن الكاميرا للتطبيق (صور الأجهزة والحالة وسيلفي التوثيق والبطاقة كلها بتتصور جوه التطبيق)
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, 2);
+        }
         web = new WebView(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -41,7 +46,21 @@ public class MainActivity extends Activity {
                 callback.invoke(origin, true, false);
             }
 
-            // فتح معرض الصور لما الموقع يطلب رفع صورة (صورة شخصية، بطاقة، صورة جهاز، صور حالة)
+            // السماح للموقع جوه الـ WebView يستخدم الكاميرا بعد إذن المستخدم للتطبيق
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                boolean wantsVideo = false;
+                for (String r : request.getResources()) {
+                    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) { wantsVideo = true; break; }
+                }
+                if (wantsVideo && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                } else {
+                    request.deny();
+                }
+            }
+
+            // فتح معرض الصور لما الموقع يطلب رفع صورة (الصورة الشخصية العامة بس)
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (filePathCallback != null) {
