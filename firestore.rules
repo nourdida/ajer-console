@@ -7,7 +7,18 @@ service cloud.firestore {
 
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
-      allow create, update: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid;
+      // صاحب الحساب يعدل بياناته لكن سيلفي التوثيق والبطاقة وحالة التوثيق ثابتين.
+      // الإدارة تعدل حالة التوثيق بس.
+      allow update: if signedIn() && (
+        (request.auth.uid == uid
+          && request.resource.data.get('verificationStatus', null) == resource.data.get('verificationStatus', null)
+          && request.resource.data.get('selfie', null) == resource.data.get('selfie', null)
+          && request.resource.data.get('idPhoto', null) == resource.data.get('idPhoto', null)
+          && request.resource.data.get('idPhotoBack', null) == resource.data.get('idPhotoBack', null))
+        || (isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['verificationStatus']))
+      );
       allow delete: if isAdmin();
     }
 

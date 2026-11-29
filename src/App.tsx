@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import { LiveCapture } from './LiveCapture';
+import { readFaceFromImage, faceDistance, MATCH_STRONG } from './verify';
 import {
     useAuthUser, useProfile, useDevices, useOrders, useMyChats, useMessages, useComplaints, useAllUsers,
     fbSignUp, fbSignIn, fbSignOut, fbSaveProfile, fbAddDevice, fbUpdateDevice, fbDeleteDevice, useExactLocations,
-    fbCreateOrder, fbUpdateOrder, fbDeleteOrder, fbOpenChat, fbSendMessage, fbAddComplaint, fbCloseComplaint, fbDeleteUser,
+    fbCreateOrder, fbUpdateOrder, fbDeleteOrder, fbOpenChat, fbSendMessage, fbAddComplaint, fbCloseComplaint, fbDeleteUser, fbSetVerification,
     authErrorAr, dmChannelId, orderChannelId, ORDER_BUSY,
     type DeviceDoc, type OrderDoc, type ReviewEntry, type OrderStatus, type ChatDoc, type ProfileDoc, type AdminUserDoc, type ComplaintDoc,
 } from './fb';
@@ -37,7 +39,7 @@ type ConsoleListing = {
 type Request = { id: string; listingNumber: number; title: string; owner: string; days: number; rent: number; deposit: number; fromMs?: number; deliveryFee?: number; promo?: string; discount?: number; payMethod?: string };
 type BookingRange = { listingNumber: number; fromMs: number; days: number };
 type CondState = { checks: boolean[]; photos: string[] };
-type UserProfile = { name: string; age: string; phone: string; avatar: string; address: string; photo?: string; idPhoto?: string; idPhotoBack?: string };
+type UserProfile = { name: string; age: string; phone: string; avatar: string; address: string; photo?: string; idPhoto?: string; idPhotoBack?: string; selfie?: string; verificationStatus?: 'verified' | 'pending_review' | 'rejected' };
 type ChatMsg = { me: boolean; text: string };
 type Complaint = { id: string; from: string; subject: string; detail: string; status: string; date: string };
 type AdminUser = { id: string; name: string; phone: string; area: string; age: string; joined: string; status: string; listings: number; rentals: number };
@@ -507,11 +509,7 @@ function TermsDialog({ onAccept, onClose }: { onAccept: () => void; onClose: () 
 }
 
 function ConditionChecklist({ value, onChange }: { value: CondState; onChange: (v: CondState) => void }) {
-    const addPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const f = e.target.files && e.target.files[0];
-        if (!f) return;
-        fileToSmallDataUrl(f, 320, (url) => onChange({ ...value, photos: [...value.photos, url] }));
-    };
+    const [camOpen, setCamOpen] = useState(false);
     const boxCheck = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 13l4 4 10-11"/></svg>;
     return <>
         {COND_CHECKS.map((c, i) => {
@@ -524,10 +522,10 @@ function ConditionChecklist({ value, onChange }: { value: CondState; onChange: (
         })}
         <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
             {value.photos.map((p, i) => <img key={i} src={p} style={{ width: 62, height: 62, borderRadius: 14, objectFit: 'cover' }} alt={`صورة حالة الجهاز ${i + 1}`} />)}
-            {value.photos.length < 3 && <label className="nd-btn2" style={{ width: 62, height: 62, borderRadius: 14, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: 12 }}>
+            {value.photos.length < 3 && <button type="button" className="nd-btn2" onClick={() => setCamOpen(true)} aria-label="صوّر حالة الجهاز بالكاميرا" style={{ width: 62, height: 62, borderRadius: 14, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: 12 }}>
                 + صورة
-                <input type="file" accept="image/*" style={{ display: 'none' }} onChange={addPhoto} aria-label="ضيف صورة لحالة الجهاز" />
-            </label>}
+            </button>}
+            {camOpen && <LiveCapture title="صورة حالة الجهاز" hint="صوّر الجهاز من قريب ووضّح أي خدش" facing="environment" maxW={480} onDone={(url) => { setCamOpen(false); onChange({ ...value, photos: [...value.photos, url] }); }} onClose={() => setCamOpen(false)} />}
         </div>
         <div className="nd-note" style={{ marginTop: 8 }}>صور حالة الجهاز بتحميك وتحمي صاحبه لو حصل خلاف على التلف. لازم صورة واحدة على الأقل، وتقدر تضيف لحد 3.</div>
     </>;
@@ -1080,11 +1078,7 @@ function AddPage({ onAdd, blocked, profile }: { onAdd: (l: { kind: 'PS5' | 'PS4'
         );
     };
     const modelOptions = KIND_MODELS[kind] || KIND_MODELS.PS5;
-    const pickPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const f = e.target.files && e.target.files[0];
-        if (!f) return;
-        fileToSmallDataUrl(f, 640, setPhotoData);
-    };
+    const [camOpen, setCamOpen] = useState(false);
     const submit = () => {
         const p = parseInt(price, 10);
         const d = deposit.trim() === '' ? 0 : parseInt(deposit, 10);
@@ -1122,13 +1116,13 @@ function AddPage({ onAdd, blocked, profile }: { onAdd: (l: { kind: 'PS5' | 'PS4'
         {topbar}
         <div style={{ padding: '4px 22px 0', display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div className="nd-note" style={{ textAlign: 'center' }}>الإعلان هينزل باسمك ورقمك من حسابك: {profile.name} · <bdi>{profile.phone}</bdi></div>
-            <label className="nd-up" style={{ height: 92 }}>
+            <button type="button" className="nd-up" style={{ height: 92 }} onClick={() => setCamOpen(true)} aria-label="صوّر الجهاز بالكاميرا">
                 {photoData
-                    ? <img src={photoData} style={{ maxHeight: 64, borderRadius: 10 }} alt="صورة الجهاز اللي رفعتها" />
+                    ? <img src={photoData} style={{ maxHeight: 64, borderRadius: 10 }} alt="صورة الجهاز اللي صورتها" />
                     : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>}
-                <span>{photoData ? 'غيّر صورة الجهاز' : 'صور الجهاز (إجباري)'}</span>
-                <input type="file" accept="image/*" onChange={pickPhoto} aria-label="ارفع صورة الجهاز" style={{ display: 'none' }} />
-            </label>
+                <span>{photoData ? 'غيّر صورة الجهاز' : 'صور الجهاز بالكاميرا (إجباري)'}</span>
+            </button>
+            {camOpen && <LiveCapture title="صورة الجهاز" hint="صوّر الجهاز أو الدراع قدامك دلوقتي" facing="environment" maxW={640} onDone={(url) => { setCamOpen(false); setPhotoData(url); }} onClose={() => setCamOpen(false)} />}
             {!photoData && <div className="nd-seg">{[{ v: KIND_PHOTO[kind], l: 'صورة الجهاز' }, { v: KIND_PAD_PHOTO[kind], l: 'صورة دراع' }].map(o => <button key={o.v} type="button" className={photoKey === o.v ? 'on' : ''} onClick={() => setPhotoKey(o.v)}>{o.l}</button>)}</div>}
             <div className="nd-seg">{(['PS5', 'PS4', 'Xbox'] as const).map(k => <button key={k} type="button" className={kind === k ? 'on' : ''} onClick={() => { setKind(k); setModel(KIND_DEFAULT_MODEL[k]); setPhotoKey(KIND_PHOTO[k]); }}>{k}</button>)}</div>
             <div className="nd-seg">{modelOptions.map(m => <button key={m.value} type="button" className={model === m.value ? 'on' : ''} onClick={() => setModel(m.value)}>{m.label}</button>)}</div>
@@ -1302,23 +1296,41 @@ function ProfileForm({ initial, submitLabel, onSave, onBack }: { initial: UserPr
     const [phone, setPhone] = useState(initial?.phone || '');
     const [address, setAddress] = useState(initial?.address || '');
     const [photo, setPhoto] = useState(initial?.photo || '');
-    const [idPhoto, setIdPhoto] = useState(initial?.idPhoto || '');
-    const [idPhotoBack, setIdPhotoBack] = useState(initial?.idPhotoBack || '');
     const [error, setError] = useState('');
-    const pickIdPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const f = e.target.files && e.target.files[0];
-        if (!f) return;
-        fileToSmallDataUrl(f, 480, setIdPhoto);
-    };
-    const pickIdPhotoBack = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const f = e.target.files && e.target.files[0];
-        if (!f) return;
-        fileToSmallDataUrl(f, 480, setIdPhotoBack);
-    };
+    // توثيق الهوية (حساب جديد بس): سيلفي حي + بطاقة وش وضهر بالكاميرا، والمطابقة على الجهاز نفسه
+    const [selfie, setSelfie] = useState('');
+    const [selfieDesc, setSelfieDesc] = useState<Float32Array | null>(null);
+    const [idPhoto, setIdPhoto] = useState('');
+    const [idDesc, setIdDesc] = useState<Float32Array | null>(null);
+    const [idPhotoBack, setIdPhotoBack] = useState('');
+    const [camFor, setCamFor] = useState<null | 'selfie' | 'idFront' | 'idBack'>(null);
+    const [busy, setBusy] = useState(false);
+    const retriesRef = useRef(0);
     const pickProfilePhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
         const f = e.target.files && e.target.files[0];
         if (!f) return;
         fileToSmallDataUrl(f, 480, setPhoto);
+    };
+    const readFace = (url: string) => new Promise<Awaited<ReturnType<typeof readFaceFromImage>>>((resolve) => {
+        const img = new Image();
+        img.onload = () => { readFaceFromImage(img).then(resolve); };
+        img.onerror = () => resolve({ count: 0, descriptor: null });
+        img.src = url;
+    });
+    const onCamDone = async (which: 'selfie' | 'idFront' | 'idBack', url: string) => {
+        setCamFor(null);
+        if (which === 'idBack') { setIdPhotoBack(url); return; }
+        setBusy(true); setError('');
+        const read = await readFace(url);
+        setBusy(false);
+        if (read.count !== 1 || !read.descriptor) {
+            setError(which === 'selfie'
+                ? 'السيلفي مش واضحة: خلي وشك ناحية الكاميرا وفي نور كويس وجرب تاني.'
+                : 'مش لاقيين صورة الوش على البطاقة: صوّر وش البطاقة كامل وواضح.');
+            return;
+        }
+        if (which === 'selfie') { setSelfie(url); setSelfieDesc(read.descriptor); }
+        else { setIdPhoto(url); setIdDesc(read.descriptor); }
     };
     const save = () => {
         const a = parseInt(age, 10);
@@ -1327,9 +1339,26 @@ function ProfileForm({ initial, submitLabel, onSave, onBack }: { initial: UserPr
         if (phone.replace(/\D/g, '').length < 10) { setError('اكتب رقم موبايل صحيح من 11 رقم.'); return; }
         if (address.trim().length < 3) { setError('اكتب عنوانك (المنطقة والحي).'); return; }
         if (!photo) { setError('ضيف صورتك الشخصية الأول، مطلوبة للأمان.'); return; }
-        if (!idPhoto || !idPhotoBack) { setError('ضيف صورة البطاقة وش وضهر، الاتنين مطلوبين للأمان.'); return; }
+        if (!initial) {
+            if (!selfie || !selfieDesc) { setError('صوّر سيلفي التحقق بالكاميرا الأول.'); return; }
+            if (!idPhoto || !idDesc || !idPhotoBack) { setError('صوّر البطاقة وش وضهر بالكاميرا، الاتنين مطلوبين للأمان.'); return; }
+            setError('');
+            let verificationStatus: UserProfile['verificationStatus'] = 'verified';
+            if (faceDistance(selfieDesc, idDesc) > MATCH_STRONG) {
+                if (retriesRef.current < 2) {
+                    retriesRef.current += 1;
+                    setSelfie(''); setSelfieDesc(null);
+                    setError('السيلفي مش مطابقة لصورة البطاقة. صوّر سيلفي تاني في نور كويس ووشك مستقيم.');
+                    return;
+                }
+                verificationStatus = 'pending_review';
+            }
+            onSave({ name: name.trim(), age: String(a), phone: phone.trim(), avatar: AVATARS[0], address: address.trim(), photo, selfie, idPhoto, idPhotoBack, verificationStatus });
+            return;
+        }
+        // تعديل: البطاقة والسيلفي ثابتين زي ما اتسجلوا يوم إنشاء الحساب
         setError('');
-        onSave({ name: name.trim(), age: String(a), phone: phone.trim(), avatar: initial?.avatar || AVATARS[0], address: address.trim(), photo, idPhoto, idPhotoBack });
+        onSave({ name: name.trim(), age: String(a), phone: phone.trim(), avatar: initial.avatar, address: address.trim(), photo, selfie: initial.selfie, idPhoto: initial.idPhoto, idPhotoBack: initial.idPhotoBack, verificationStatus: initial.verificationStatus });
     };
     const camSvg = <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="7" width="18" height="13" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M8.5 7 10 4.5h4L15.5 7"/></svg>;
     return <div className="nd-page">
@@ -1345,7 +1374,7 @@ function ProfileForm({ initial, submitLabel, onSave, onBack }: { initial: UserPr
                     ? <span style={{ width: 88, height: 88, borderRadius: '50%', margin: '0 auto', display: 'block', overflow: 'hidden', boxShadow: '0 0 18px var(--nd-accglow)' }}><img src={photo} alt="صورتك الشخصية" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /></span>
                     : <span style={{ width: 88, height: 88, borderRadius: '50%', border: '2px dashed var(--nd-navmut)', margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--nd-mut)' }}>{camSvg}</span>}
             </label>
-            <div className="nd-note" style={{ marginTop: 8 }}>صورتك الشخصية (مطلوبة)</div>
+            <div className="nd-note" style={{ marginTop: 8 }}>صورتك الشخصية (مطلوبة) — عامة لكل المستخدمين</div>
         </div>
         <div className="nd-pad" style={{ marginTop: 20, display: 'flex', flexDirection: 'column', gap: 11, paddingBottom: 120 }}>
             <div className="nd-field"><label>الاسم بالكامل</label><input value={name} onChange={e => setName(e.target.value)} placeholder="اسمك" aria-label="الاسم بالكامل" /></div>
@@ -1354,30 +1383,37 @@ function ProfileForm({ initial, submitLabel, onSave, onBack }: { initial: UserPr
                 <div className="nd-field" style={{ flex: 2 }}><label>رقم الموبايل</label><input dir="ltr" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="01xxxxxxxxx" aria-label="رقم الموبايل" /></div>
             </div>
             <div className="nd-field"><label>العنوان بالتفصيل</label><input value={address} onChange={e => setAddress(e.target.value)} placeholder="الحي، المنطقة" aria-label="العنوان بالتفصيل" /></div>
-            <div>
-                <div style={{ fontSize: 12.5, color: 'var(--nd-mut)', marginBottom: 7 }}>البطاقة الشخصية (مطلوبة) — تأمين لأصحاب الأجهزة</div>
+            {!initial && <div>
+                <div style={{ fontSize: 12.5, color: 'var(--nd-mut)', marginBottom: 7 }}>توثيق الهوية (مطلوب) — تأمين لأصحاب الأجهزة</div>
+                <button type="button" className={selfie ? 'nd-idbox has' : 'nd-idbox'} onClick={() => setCamFor('selfie')} aria-label="صوّر سيلفي التحقق بالكاميرا" style={{ width: '100%', marginBottom: 9 }}>
+                    {selfie ? <img src={selfie} alt="سيلفي التحقق" /> : camSvg}
+                    <div className="t">{selfie ? 'أعد تصوير سيلفي التحقق' : 'سيلفي التحقق (كاميرا حية + رمشة)'}</div>
+                </button>
                 <div className="nd-row" style={{ gap: 11 }}>
-                    <label className={idPhoto ? 'nd-idbox has' : 'nd-idbox'}>
-                        <input type="file" accept="image/*" onChange={pickIdPhoto} aria-label="ارفع صورة وش البطاقة" style={{ display: 'none' }} />
+                    <button type="button" className={idPhoto ? 'nd-idbox has' : 'nd-idbox'} onClick={() => setCamFor('idFront')} aria-label="صوّر وش البطاقة بالكاميرا">
                         {idPhoto ? <img src={idPhoto} alt="صورة وش البطاقة" /> : camSvg}
-                        <div className="t">{idPhoto ? 'غيّر صورة الوش' : 'صورة الوش'}</div>
-                    </label>
-                    <label className={idPhotoBack ? 'nd-idbox has' : 'nd-idbox'}>
-                        <input type="file" accept="image/*" onChange={pickIdPhotoBack} aria-label="ارفع صورة ضهر البطاقة" style={{ display: 'none' }} />
+                        <div className="t">{idPhoto ? 'أعد تصوير الوش' : 'وش البطاقة بالكاميرا'}</div>
+                    </button>
+                    <button type="button" className={idPhotoBack ? 'nd-idbox has' : 'nd-idbox'} onClick={() => setCamFor('idBack')} aria-label="صوّر ضهر البطاقة بالكاميرا">
                         {idPhotoBack ? <img src={idPhotoBack} alt="صورة ضهر البطاقة" /> : camSvg}
-                        <div className="t">{idPhotoBack ? 'غيّر صورة الضهر' : 'صورة الضهر'}</div>
-                    </label>
+                        <div className="t">{idPhotoBack ? 'أعد تصوير الضهر' : 'ضهر البطاقة بالكاميرا'}</div>
+                    </button>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 5, justifyContent: 'center', marginTop: 7, color: 'var(--nd-mut)', fontSize: 11.5 }}>
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 1 1 8 0v3"/></svg>
-                    <span>الإدارة بس اللي بتشوفها · متشفرة أثناء النقل والتخزين على سيرفرات جوجل</span>
+                    <span>التصوير بالكاميرا بس · الإدارة بس اللي بتشوفها · متشفرة على سيرفرات جوجل</span>
                 </div>
-            </div>
+            </div>}
+            {initial && <div className="nd-note" style={{ textAlign: 'center' }}>بطاقتك وسيلفي التحقق ثابتين من يوم إنشاء الحساب ومبيتغيروش من هنا.</div>}
+            {busy && <div className="nd-note" style={{ textAlign: 'center' }}>بنفحص الصورة...</div>}
             {error && <div className="nd-err">{error}</div>}
-            <div className="nd-note" style={{ textAlign: 'center' }}>صورتك بتطمن أصحاب الأجهزة إنك شخص حقيقي، ومبيشوفهاش ولا البطاقة أي مستخدم - إدارة التطبيق بس.</div>
+            <div className="nd-note" style={{ textAlign: 'center' }}>صورتك بتطمن أصحاب الأجهزة إنك شخص حقيقي، وسيلفي التحقق والبطاقة مبيشوفهمش أي مستخدم - إدارة التطبيق بس.</div>
         </div>
+        {camFor === 'selfie' && <LiveCapture title="سيلفي التحقق" hint="ارمش براحة عشان نتأكد إنك شخص حقيقي" facing="user" liveness maxW={480} onDone={(url) => onCamDone('selfie', url)} onClose={() => setCamFor(null)} />}
+        {camFor === 'idFront' && <LiveCapture title="وش البطاقة" hint="صوّر وش البطاقة كامل وواضح في نور كويس" facing="environment" maxW={480} onDone={(url) => onCamDone('idFront', url)} onClose={() => setCamFor(null)} />}
+        {camFor === 'idBack' && <LiveCapture title="ضهر البطاقة" hint="صوّر ضهر البطاقة كامل" facing="environment" maxW={480} onDone={(url) => onCamDone('idBack', url)} onClose={() => setCamFor(null)} />}
         <div className="nd-bottombar">
-            <button type="button" className="nd-btn" onClick={save}>{submitLabel}</button>
+            <button type="button" className="nd-btn" onClick={save} disabled={busy}>{submitLabel}</button>
         </div>
     </div>;
 }
@@ -1614,13 +1650,15 @@ function CourierPanel({ feed, myUid, myName, exactLoc, onTake, onPickedUp, onArr
     </>;
 }
 
-function AdminPage({ users, complaints, orders, devices, onCloseComplaint, onDeleteUser, onExit }: {
+function AdminPage({ users, complaints, orders, devices, onCloseComplaint, onDeleteUser, onSetVerification, onExit }: {
     users: AdminUserDoc[]; complaints: ComplaintDoc[]; orders: OrderDoc[]; devices: DeviceDoc[];
-    onCloseComplaint: (id: string) => void; onDeleteUser: (id: string) => void; onExit: () => void;
+    onCloseComplaint: (id: string) => void; onDeleteUser: (id: string) => void;
+    onSetVerification: (uid: string, status: 'verified' | 'rejected') => void; onExit: () => void;
 }) {
     const [selected, setSelected] = useState<AdminUserDoc | null>(null);
-    const [tab, setTab] = useState<'users' | 'complaints' | 'orders'>('users');
+    const [tab, setTab] = useState<'users' | 'verify' | 'complaints' | 'orders'>('users');
     const activeOrders = orders.filter(o => ORDER_BUSY.includes(o.status) || o.status === 'requested');
+    const pendingVerify = users.filter(u => u.verificationStatus === 'pending_review');
     const openComplaints = complaints.filter(c => c.status === 'مفتوحة');
     const trash = <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>;
     return <div className="nd-page">
@@ -1637,9 +1675,36 @@ function AdminPage({ users, complaints, orders, devices, onCloseComplaint, onDel
             <div className="nd-note" style={{ textAlign: 'center' }}>كل الأرقام والمستخدمين والطلبات هنا لايف من السيرفر، بتتحدث لحظة بلحظة.</div>
             <div className="nd-seg">
                 <button type="button" className={tab === 'users' ? 'on' : ''} onClick={() => setTab('users')}>المستخدمين</button>
+                <button type="button" className={tab === 'verify' ? 'on' : ''} onClick={() => setTab('verify')}>التوثيق{pendingVerify.length ? ` (${pendingVerify.length})` : ''}</button>
                 <button type="button" className={tab === 'complaints' ? 'on' : ''} onClick={() => setTab('complaints')}>الشكاوى</button>
                 <button type="button" className={tab === 'orders' ? 'on' : ''} onClick={() => setTab('orders')}>الطلبات</button>
             </div>
+            {tab === 'verify' && <>
+                {pendingVerify.length === 0 && <div className="nd-note" style={{ textAlign: 'center' }}>مفيش طلبات توثيق مستنية.</div>}
+                {pendingVerify.map(u => <div key={u.id} className="nd-card">
+                    <div className="nd-row" style={{ marginBottom: 8 }}>
+                        <div style={{ flex: 1 }}>
+                            <b style={{ fontSize: 13.5, color: 'var(--nd-ink)' }}>{u.name}</b>
+                            <div className="nd-note"><bdi>{u.phone}</bdi> · {u.address}</div>
+                        </div>
+                        <span className="nd-chip2 warn">مستني مراجعة</span>
+                    </div>
+                    <div className="nd-row" style={{ gap: 11 }}>
+                        <div style={{ flex: 1 }}>
+                            <div className="nd-note">السيلفي</div>
+                            {u.selfie ? <img src={u.selfie} alt="سيلفي التحقق" style={{ width: '100%', borderRadius: 12 }} /> : <div className="nd-note">—</div>}
+                        </div>
+                        <div style={{ flex: 1 }}>
+                            <div className="nd-note">وش البطاقة</div>
+                            {u.idPhoto ? <img src={u.idPhoto} alt="وش البطاقة" style={{ width: '100%', borderRadius: 12 }} /> : <div className="nd-note">—</div>}
+                        </div>
+                    </div>
+                    <div className="nd-row" style={{ gap: 11, marginTop: 10 }}>
+                        <button type="button" className="nd-btn" style={{ flex: 1, padding: 10 }} onClick={() => onSetVerification(u.id, 'verified')}>قبول التوثيق</button>
+                        <button type="button" className="nd-btn2" style={{ flex: 1, padding: 10, color: '#ff6b6b' }} onClick={() => onSetVerification(u.id, 'rejected')}>رفض</button>
+                    </div>
+                </div>)}
+            </>}
             {tab === 'users' && <>
                 {users.length === 0 && <div className="nd-note" style={{ textAlign: 'center' }}>مفيش مستخدمين لحد دلوقتي.</div>}
                 {users.map(u => <button key={u.id} type="button" className="nd-card nd-row" style={{ width: '100%', textAlign: 'start', cursor: 'pointer', border: 0, fontFamily: 'inherit' }} onClick={() => setSelected(u)}>
@@ -1898,7 +1963,7 @@ export function App() {
 
     const uid = user ? user.uid : '';
     const orders = ordersAll || [];
-    const profile: UserProfile | null = profileDoc ? { name: profileDoc.name, age: profileDoc.age, phone: profileDoc.phone, avatar: profileDoc.avatar, address: profileDoc.address, photo: profileDoc.photo, idPhoto: profileDoc.idPhoto, idPhotoBack: profileDoc.idPhotoBack } : null;
+    const profile: UserProfile | null = profileDoc ? { name: profileDoc.name, age: profileDoc.age, phone: profileDoc.phone, avatar: profileDoc.avatar, address: profileDoc.address, photo: profileDoc.photo, idPhoto: profileDoc.idPhoto, idPhotoBack: profileDoc.idPhotoBack, selfie: profileDoc.selfie, verificationStatus: profileDoc.verificationStatus } : null;
     const devList = devices || [];
     const realListings: ConsoleListing[] = devList.map((d, i) => ({
         id: d.id, number: 100 + (devList.length - i), kind: d.kind, title: d.title, owner: d.ownerName, ownerId: d.ownerId,
@@ -2053,7 +2118,7 @@ export function App() {
             <div style={{ minHeight: '72vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
                 <div className="nd-logo" style={{ width: 84, height: 84, borderRadius: 26 }}><FlowMark size={52} fill="#fff" /></div>
                 <div style={{ fontFamily: "'Helvetica Neue',Helvetica,Arial,sans-serif", fontWeight: 900, fontSize: 26, letterSpacing: 1, direction: 'ltr' }}>Nexus</div>
-                <div className="nd-note">نسخة 1.9</div>
+                <div className="nd-note">نسخة 2.0</div>
                 <div className="nd-note">ثواني وبنجهز حسابك من السيرفر...</div>
             </div>
             {loadStuck && <div style={{ textAlign: 'center', padding: '12px 22px 0' }}>
@@ -2077,6 +2142,17 @@ export function App() {
         }
         return <ProfileForm initial={null} submitLabel="يلا نبدأ" onSave={saveProfile} />;
     }
+    if (profile.verificationStatus === 'pending_review' || profile.verificationStatus === 'rejected') {
+        const rejected = profile.verificationStatus === 'rejected';
+        return <FileCard lang="ar" dir="rtl"><div className="nexus-app"><div className="nd-page" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', padding: '0 30px', textAlign: 'center', gap: 14 }}>
+            <div style={{ fontSize: 54 }}>{rejected ? '⛔' : '🕐'}</div>
+            <div style={{ fontSize: 21, fontWeight: 800 }}>{rejected ? 'طلب التوثيق اترفض' : 'حسابك تحت المراجعة'}</div>
+            <div className="nd-note" style={{ lineHeight: 1.8 }}>{rejected
+                ? 'للأسف الإدارة رفضت توثيق هويتك. لو حاسس إن في غلطة، كلمنا من الدعم.'
+                : 'صورك وصلت ومحتاجة مراجعة من الإدارة. أول ما يتوافق عليها هتقدر تستخدم التطبيق عادي، وده عادة بياخد أقل من يوم.'}</div>
+            <button type="button" className="nd-btn" style={{ maxWidth: 300, width: '100%' }} onClick={() => fbSignOut().catch(() => {})}>سجل خروج</button>
+        </div></div></FileCard>;
+    }
     return <FileCard lang="ar" dir="rtl">
         <div className="nexus-app">
         <div onPointerDown={lpStart} onPointerUp={lpCancel} onPointerMove={lpCancel} onPointerLeave={lpCancel} onPointerCancel={lpCancel}
@@ -2094,6 +2170,7 @@ export function App() {
                     ? <AdminPage users={adminUsers || []} complaints={adminComplaints || []} orders={orders} devices={devList}
                         onCloseComplaint={(id) => run(fbCloseComplaint(id), 'ماتقفلتش. جرب تاني.')}
                         onDeleteUser={(id) => run(fbDeleteUser(id), 'ماتمسحش. جرب تاني.')}
+                        onSetVerification={(uid2, st) => run(fbSetVerification(uid2, st), 'ماتحفظتش المراجعة. جرب تاني.')}
                         onExit={() => { setAdminRole(null); window.location.hash = '/'; }} />
                     : <Group label="الصفحة دي مش موجودة" heading="اتوجهت غلط"><Callout title="مفيش حاجة هنا" tone="note">الصفحة دي مش متاحة. ارجع للإعلانات.</Callout><Link className="file-button is-compact" data-variant="secondary" to="/">ارجع للإعلانات</Link></Group>} />
             <Route path="/detail" element={<ConsoleDetailPage listing={detail} busy={busyDaysFor(detail, orders)} myUid={uid} onRequest={() => detail && requestConsole(detail)} onChat={() => detail && openDmFor(detail)} />} />
@@ -2129,7 +2206,7 @@ export function App() {
         </div>}
         {errNote && <Callout title="حصلت مشكلة" tone="danger">{errNote}</Callout>}
         <div className="nd-note" style={{ textAlign: 'center', padding: '0 22px' }}>صور الأجهزة: بلايستيشن 5 بواسطة Soberian وبلايستيشن 4 بواسطة Evan-Amos ودراع بلايستيشن بواسطة Viper polo وإكس بوكس سيريس إكس بواسطة epredator ودراع إكس بوكس بواسطة UKER، عبر ويكيميديا كومنز. أغلفة الألعاب رسوم توضيحية.</div>
-        <div className="nd-note" style={{ textAlign: 'center', marginTop: 6 }}>نسخة 1.8، متصلة بسيرفر Firebase حقيقي.</div>
+        <div className="nd-note" style={{ textAlign: 'center', marginTop: 6 }}>نسخة 2.0، متصلة بسيرفر Firebase حقيقي.</div>
         </div>
         </div>
     </FileCard>;

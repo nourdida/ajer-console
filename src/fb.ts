@@ -16,7 +16,12 @@ export type CondDoc = { checks: boolean[]; photos: string[] };
 export type ProfileDoc = {
     name: string; age: string; phone: string; avatar: string; address: string;
     photo?: string; idPhoto?: string; idPhotoBack?: string; email?: string; createdAt?: number;
+    selfie?: string; verificationStatus?: 'verified' | 'pending_review' | 'rejected';
 };
+
+export async function fbSetVerification(uid: string, status: 'verified' | 'rejected') {
+    await updateDoc(doc(db, 'users', uid), { verificationStatus: status });
+}
 
 export type ReviewEntry = { name: string; stars: number; text: string; tags: string[]; ownerStars?: number; ts: number };
 

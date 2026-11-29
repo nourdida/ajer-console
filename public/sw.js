@@ -1,5 +1,5 @@
-/* NEXUS service worker - v1.9 */
-const CACHE = 'nexus-v1.9';
+/* NEXUS service worker - v2.0 */
+const CACHE = 'nexus-v2.0';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
