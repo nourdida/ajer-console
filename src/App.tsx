@@ -370,7 +370,7 @@ function Wordmark({ size = 42, center = true }: { size?: number; center?: boolea
     return <div className="nd-wordmark" style={{ fontSize: size, display: center ? 'block' : 'inline-block', textAlign: center ? 'center' : undefined }}>Nexus<span className="tm">™</span></div>;
 }
 
-function Home({ consoles, profile, onOpenConsole }: { consoles: ConsoleListing[]; profile: UserProfile | null; onOpenConsole: (l: ConsoleListing) => void }) {
+function Home({ consoles, profile, onOpenConsole, adminEntry }: { consoles: ConsoleListing[]; profile: UserProfile | null; onOpenConsole: (l: ConsoleListing) => void; adminEntry?: { show: boolean; pending: number; onOpen: () => void } }) {
     const [filter, setFilter] = useState<{ kind?: string; area?: 'زايد' | 'أكتوبر' } | null>(null);
     const [sheetOpen, setSheetOpen] = useState(false);
     const shown = consoles.filter(l => !filter || ((!filter.kind || l.kind === filter.kind) && (!filter.area || l.area === filter.area)));
@@ -388,6 +388,10 @@ function Home({ consoles, profile, onOpenConsole }: { consoles: ConsoleListing[]
             <div><div className="nd-hi">{greet}</div><div className="nd-name">{first}</div></div>
             <div className="nd-brandmini nd-brand-lat">Nexus</div>
             <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                {adminEntry?.show && <button type="button" onClick={adminEntry.onOpen} aria-label="لوحة الإدارة" style={{ position: 'relative', width: 38, height: 38, borderRadius: 14, border: '1px solid var(--nd-line)', background: 'var(--nd-card)', color: 'var(--nd-acc)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+                    <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    {adminEntry.pending > 0 && <span style={{ position: 'absolute', top: -5, left: -5, minWidth: 17, height: 17, borderRadius: 9, background: 'linear-gradient(135deg,#5B2A86,#C724B1)', color: '#fff', fontSize: 10.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px' }}>{adminEntry.pending}</span>}
+                </button>}
                 <ThemeBtn />
                 <NavLink to="/profile" className="nd-avatar" aria-label="حسابك">{profile?.photo ? <img src={profile.photo} alt="صورتك" /> : (profile?.avatar || first[0] || 'ن')}</NavLink>
             </span>
@@ -1895,7 +1899,11 @@ export function App() {
     const devices = useDevices();
     const ordersAll = useOrders();
     const chats = useMyChats(user ? user.uid : undefined);
-    const adminUsers = useAllUsers(adminRole === 'admin');
+    const shotAdminEntry = SHOT && (() => { try { return new URLSearchParams(window.location.search).get('shot_admin') === '1'; } catch { return false; } })();
+    const isAdminEmail = (!!user && (user.email || '').toLowerCase() === ADMIN_EMAIL) || shotAdminEntry;
+    const adminUsers = useAllUsers(adminRole === 'admin' || isAdminEmail);
+    const shotPendingFake = SHOT ? (() => { try { return parseInt(new URLSearchParams(window.location.search).get('shot_pending') || '0', 10) || 0; } catch { return 0; } })() : 0;
+    const pendingVerifyCount = (adminUsers || []).filter(u => u.verificationStatus === 'pending_review').length + shotPendingFake;
     const adminComplaints = useComplaints(adminRole === 'admin');
     const lpTimer = useRef<number | null>(null);
 
@@ -2162,7 +2170,7 @@ export function App() {
         <div onPointerDown={lpStart} onPointerUp={lpCancel} onPointerMove={lpCancel} onPointerLeave={lpCancel} onPointerCancel={lpCancel}
             onContextMenu={e => { if ((e.target as HTMLElement).closest('.nd-name')) e.preventDefault(); }}>
         <Routes>
-            <Route path="/" element={<Home consoles={consoles} profile={profile} onOpenConsole={openDetail} />} />
+            <Route path="/" element={<Home consoles={consoles} profile={profile} onOpenConsole={openDetail} adminEntry={{ show: isAdminEmail, pending: pendingVerifyCount, onOpen: () => { setAdminRole('admin'); window.location.hash = '/admin'; } }} />} />
             <Route path="/map" element={<MapPage consoles={consoles} onOpen={openDetail} exactLoc={exactLoc} />} />
             <Route path="/orders" element={<OrdersPage myOrders={myOrders} consoles={consoles} onTrack={setTracking} onCancelRequest={(id) => run(fbDeleteOrder(id), 'الطلب ماتلغاش. جرب تاني.')} onOpenOrder={() => { window.location.hash = '/order'; }} onRate={(o) => { setReviewTarget(o); window.location.hash = '/review'; }} />} />
             <Route path="/add" element={<AddPage onAdd={addListing} blocked={!!rentalOrder} profile={profile} />} />
