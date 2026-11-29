@@ -4,7 +4,7 @@ import { LiveCapture } from './LiveCapture';
 import { readFaceFromImage, faceDistance, MATCH_STRONG } from './verify';
 import {
     useAuthUser, useProfile, useDevices, useOrders, useMyChats, useMessages, useComplaints, useAllUsers,
-    fbSignUp, fbSignIn, fbSignOut, fbSaveProfile, fbAddDevice, fbUpdateDevice, fbDeleteDevice, useExactLocations,
+    fbSignUp, fbSignIn, fbSignOut, fbResetPassword, fbSaveProfile, fbAddDevice, fbUpdateDevice, fbDeleteDevice, useExactLocations,
     fbCreateOrder, fbUpdateOrder, fbDeleteOrder, fbOpenChat, fbSendMessage, fbAddComplaint, fbCloseComplaint, fbDeleteUser, fbSetVerification,
     authErrorAr, dmChannelId, orderChannelId, ORDER_BUSY,
     type DeviceDoc, type OrderDoc, type ReviewEntry, type OrderStatus, type ChatDoc, type ProfileDoc, type AdminUserDoc, type ComplaintDoc,
@@ -1851,6 +1851,16 @@ function AuthPage() {
     const [pw, setPw] = useState('');
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState('');
+    const [okMsg, setOkMsg] = useState('');
+    const resetPw = async () => {
+        if (busy) return;
+        const e = email.trim();
+        if (!e.includes('@')) { setErr('اكتب إيميلك في الخانة فوق الأول، وبعدين دوس نسيت الباسورد؟'); return; }
+        setBusy(true); setErr(''); setOkMsg('');
+        try { await fbResetPassword(e); setOkMsg('بعنالك إيميل استعادة الباسورد. افتحه ودوس اللينك وهتعمل باسورد جديد. لو مش لاقيه شوف السبام.'); }
+        catch (x) { setErr(authErrorAr(x)); }
+        setBusy(false);
+    };
     const submit = async () => {
         if (busy) return;
         const e = email.trim();
@@ -1872,7 +1882,11 @@ function AuthPage() {
             <div className="nd-field"><label>الإيميل</label><input dir="ltr" type="email" autoComplete="email" value={email} onChange={e => { setEmail(e.target.value); setErr(''); }} placeholder="name@gmail.com" aria-label="الإيميل" /></div>
             <div className="nd-field"><label>الباسورد</label><input dir="ltr" type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} value={pw} onChange={e => { setPw(e.target.value); setErr(''); }} onKeyDown={e => { if (e.key === 'Enter') submit(); }} placeholder="٦ حروف أو أرقام على الأقل" aria-label="الباسورد" /></div>
             {err && <div className="nd-err">{err}</div>}
+            {okMsg && <div className="nd-note" style={{ textAlign: 'center', color: 'var(--nd-acc2)' }}>{okMsg}</div>}
             <button type="button" className="nd-btn" style={{ marginTop: 6 }} disabled={busy} onClick={submit}>{busy ? 'ثواني...' : mode === 'signup' ? 'اعمل الحساب' : 'دخول'}</button>
+            {mode === 'login' && <div style={{ textAlign: 'center', marginTop: 2 }}>
+                <button type="button" className="nd-linklike" disabled={busy} onClick={resetPw}>نسيت الباسورد؟</button>
+            </div>}
             <div style={{ textAlign: 'center', fontSize: 13, color: 'var(--nd-mut)', marginTop: 4 }}>
                 {mode === 'signup' ? 'عندك حساب بالفعل؟ ' : 'جديد هنا؟ '}
                 <button type="button" className="nd-linklike" onClick={() => { setMode(mode === 'signup' ? 'login' : 'signup'); setErr(''); }}>{mode === 'signup' ? 'سجل دخولك' : 'اعمل حساب'}</button>

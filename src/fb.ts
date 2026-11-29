@@ -3,7 +3,7 @@
 // chats (المحادثات ورسايلها), complaints (الشكاوى).
 import { useEffect, useState } from 'react';
 import {
-    createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged,
+    createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail,
     type User,
 } from 'firebase/auth';
 import {
@@ -91,6 +91,11 @@ export async function fbSignIn(email: string, password: string) {
 
 export async function fbSignOut() {
     await signOut(auth);
+}
+
+// استعادة الباسورد: فايربيس يبعت إيميل قياسي فيه لينك يعمل بيه المستخدم باسورد جديد بنفسه.
+export async function fbResetPassword(email: string) {
+    await sendPasswordResetEmail(auth, email);
 }
 
 export function authErrorAr(e: any): string {
