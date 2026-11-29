@@ -1310,6 +1310,7 @@ function ProfileForm({ initial, submitLabel, onSave, onBack, skipMatch }: { init
     const [idDesc, setIdDesc] = useState<Float32Array | null>(null);
     const [idPhotoBack, setIdPhotoBack] = useState('');
     const [camFor, setCamFor] = useState<null | 'selfie' | 'idFront' | 'idBack'>(null);
+
     const [busy, setBusy] = useState(false);
     const retriesRef = useRef(0);
     const pickProfilePhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1394,7 +1395,7 @@ function ProfileForm({ initial, submitLabel, onSave, onBack, skipMatch }: { init
                 <div style={{ fontSize: 12.5, color: 'var(--nd-mut)', marginBottom: 7 }}>توثيق الهوية (مطلوب) — تأمين لأصحاب الأجهزة</div>
                 <button type="button" className={selfie ? 'nd-idbox has' : 'nd-idbox'} onClick={() => setCamFor('selfie')} aria-label="صوّر سيلفي التحقق بالكاميرا" style={{ width: '100%', marginBottom: 9 }}>
                     {selfie ? <img src={selfie} alt="سيلفي التحقق" /> : camSvg}
-                    <div className="t">{selfie ? 'أعد تصوير سيلفي التحقق' : 'سيلفي التحقق (كاميرا حية + رمشة)'}</div>
+                    <div className="t">{selfie ? 'أعد تصوير سيلفي التحقق' : 'سيلفي التحقق (كاميرا حية + لف الوش)'}</div>
                 </button>
                 <div className="nd-row" style={{ gap: 11 }}>
                     <button type="button" className={idPhoto ? 'nd-idbox has' : 'nd-idbox'} onClick={() => setCamFor('idFront')} aria-label="صوّر وش البطاقة بالكاميرا">
@@ -1416,7 +1417,7 @@ function ProfileForm({ initial, submitLabel, onSave, onBack, skipMatch }: { init
             {error && <div className="nd-err">{error}</div>}
             <div className="nd-note" style={{ textAlign: 'center' }}>صورتك بتطمن أصحاب الأجهزة إنك شخص حقيقي، وسيلفي التحقق والبطاقة مبيشوفهمش أي مستخدم - إدارة التطبيق بس.</div>
         </div>
-        {camFor === 'selfie' && <LiveCapture title="سيلفي التحقق" hint="ارمش براحة عشان نتأكد إنك شخص حقيقي" facing="user" liveness maxW={480} onDone={(url) => onCamDone('selfie', url)} onClose={() => setCamFor(null)} />}
+        {camFor === 'selfie' && <LiveCapture title="سيلفي التحقق" hint="هنطلب منك تبص يمين وشمال عشان نتأكد إنك شخص حقيقي" facing="user" liveness maxW={480} onDone={(url) => onCamDone('selfie', url)} onClose={() => setCamFor(null)} />}
         {camFor === 'idFront' && <LiveCapture title="وش البطاقة" hint="صوّر وش البطاقة كامل وواضح في نور كويس" facing="environment" maxW={480} onDone={(url) => onCamDone('idFront', url)} onClose={() => setCamFor(null)} />}
         {camFor === 'idBack' && <LiveCapture title="ضهر البطاقة" hint="صوّر ضهر البطاقة كامل" facing="environment" maxW={480} onDone={(url) => onCamDone('idBack', url)} onClose={() => setCamFor(null)} />}
         <div className="nd-bottombar">
@@ -1865,6 +1866,7 @@ function withDefaults(l: any): ConsoleListing {
 }
 
 export function App() {
+    const [shotCam, setShotCam] = useState(false);
     const [requestTarget, setRequestTarget] = useState<{ title: string; owner: string; ownerLine: string; pricePerDay: number; deposit: number; number: number; deviceId?: string; ownerId?: string } | null>(null);
     const [chatWith, setChatWith] = useState<ChatTarget | null>(null);
     const [tracking, setTracking] = useState<ConsoleListing | null>(null);
@@ -1939,6 +1941,7 @@ export function App() {
         const q = new URLSearchParams(window.location.search);
         if (q.get('shot_menu') === '1') setMenuOpen(true);
         if (q.get('shot_gate') === 'password') setGateStep('password');
+        if (q.get('shot_cam') === 'selfie') setShotCam(true);
         const ch = q.get('shot_chat');
         if (ch) setChatWith({ name: q.get('shot_chatname') || 'محادثة', channelId: ch, suggestions: COURIER_CHAT_SUGGESTIONS });
         const sr = q.get('shot_role');
@@ -2138,7 +2141,7 @@ export function App() {
             </div>}
         </div></FileCard>;
     }
-    if (!user) return <> <AuthPage /> {SHOT && tracking && (() => {
+    if (!user) return <> <AuthPage /> {shotCam && <LiveCapture title="سيلفي التحقق" hint="هنطلب منك تبص يمين وشمال عشان نتأكد إنك شخص حقيقي" facing="user" liveness maxW={480} onDone={() => setShotCam(false)} onClose={() => setShotCam(false)} />} {SHOT && tracking && (() => {
         const lat = typeof tracking.lat === 'number' ? (tracking.lat as number) : AREA_CENTER['زايد'][0];
         const lng = typeof tracking.lng === 'number' ? (tracking.lng as number) : AREA_CENTER['زايد'][1];
         return <TrackingDialog listing={tracking} lat={lat} lng={lng} exact={false} onClose={() => setTracking(null)} />;
@@ -2204,6 +2207,7 @@ export function App() {
         {guideOpen && <GuideDialog onClose={() => setGuideOpen(false)} />}
         {complaintOpen && <ComplaintDialog from={profile.name} onSubmit={submitComplaint} onClose={() => setComplaintOpen(false)} />}
         {gateStep !== 'none' && <AdminGateDialog step={gateStep} onRole={pickRole} onClose={() => setGateStep('none')} />}
+        {shotCam && <LiveCapture title="سيلفي التحقق" hint="هنطلب منك تبص يمين وشمال عشان نتأكد إنك شخص حقيقي" facing="user" liveness maxW={480} onDone={() => setShotCam(false)} onClose={() => setShotCam(false)} />}
         {chatWith && <ChatDialog name={chatWith.name} suggestions={chatWith.suggestions} channelId={chatWith.channelId} meUid={uid} meName={profile.name} onClose={() => setChatWith(null)} />}
         {tracking && (() => {
             const ex = exactLoc[tracking.id];

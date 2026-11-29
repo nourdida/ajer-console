@@ -1,9 +1,10 @@
 // كاميرا حية جوه التطبيق: تصوير مباشر بس، مفيش اختيار من المعرض.
-// وضع liveness (السيلفي): بيطلب رمشة عين قبل ما يلقط عشان يتأكد إن قدامه شخص حقيقي.
+// وضع liveness (السيلفي): بيطلب يبص يمين وشمال قبل ما يلقط عشان يتأكد إن قدامه شخص حقيقي.
 import { useEffect, useRef, useState } from 'react';
-import { loadFaceModels, readLiveFace, eyeOpenness } from './verify';
+import { loadFaceModels, readLiveFace, faceTurnRatio } from './verify';
+import { HeadTurnTracker } from './turn';
 
-// نسخة الاختبار الداخلية (SHOT) بس اللي فيها زرار التقاط يدوي مع وضع الرمشة، عشان نقدر نختبر الفلو آليا.
+// نسخة الاختبار الداخلية (SHOT) بس اللي فيها زرار التقاط يدوي مع وضع الـ liveness، عشان نقدر نختبر الفلو آليا.
 const SHOT = import.meta.env.VITE_SHOT === '1';
 
 export function LiveCapture({ title, hint, facing, liveness, maxW, onDone, onClose }: {
@@ -17,6 +18,7 @@ export function LiveCapture({ title, hint, facing, liveness, maxW, onDone, onClo
     const [note, setNote] = useState('ثانية واحدة...');
     const [err, setErr] = useState('');
     const [shotUrl, setShotUrl] = useState('');
+    const [allowManual, setAllowManual] = useState(false);
 
     useEffect(() => {
         aliveRef.current = true;
@@ -40,26 +42,29 @@ export function LiveCapture({ title, hint, facing, liveness, maxW, onDone, onClo
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    // فحص الرمشة: عين مفتوحة -> مغمضة -> مفتوحة تاني، وبعدين يلقط لوحده
+    // فحص لف الوش: عتبات متكيفة على الوش قدام الكاميرا (HeadTurnTracker)، وفريم واحد بس في كل لحظة
+    // (من غير الـ busy guard الكشف كان بيتراكم على الموبايلات المتوسطة والفريمات كانت بتوصل مبهدلة).
     useEffect(() => {
         if (phase !== 'live' || !liveness) return;
-        let openFrames = 0, sawClosed = false, done = false;
+        const tracker = new HeadTurnTracker();
+        let busy = false, done = false, manualShown = false;
         const iv = window.setInterval(async () => {
             const v = videoRef.current;
-            if (!v || done || v.readyState < 2) return;
-            const det = await readLiveFace(v);
-            if (!det) { setNote('قرّب وشك من الدايرة'); return; }
-            const ear = eyeOpenness(det.landmarks);
-            if (ear > 0.26) {
-                openFrames++;
-                if (sawClosed && openFrames >= 2) { done = true; setNote('تمام! بنلقط الصورة...'); window.setTimeout(capture, 350); }
-                else if (!sawClosed) setNote('رمش عينك 👁');
-            } else if (ear < 0.21 && openFrames >= 2) {
-                sawClosed = true; openFrames = 0; setNote('افتح عينك تاني...');
-            }
-        }, 150);
-        const to = window.setTimeout(() => { if (!done) { done = true; setErr('محتاجين نشوف رمشة عينك عشان نتأكد إنك شخص حقيقي. جرب تاني في نور أوضح.'); } }, 25000);
-        return () => { window.clearInterval(iv); window.clearTimeout(to); };
+            if (!v || done || busy || v.readyState < 2) return;
+            busy = true;
+            try {
+                const det = await readLiveFace(v);
+                if (done) return;
+                const st = tracker.feed(det ? faceTurnRatio(det.landmarks) : null);
+                setNote(st.note);
+                if (st.done) { done = true; window.setTimeout(capture, 300); }
+            } finally { busy = false; }
+        }, 140);
+        // بعد 12 ثانية من غير تأكيد: زرار التقاط يدوي (برضه من الكاميرا الحية نفسها) بدل ما يتعلق
+        const manualTo = window.setTimeout(() => { manualShown = true; setAllowManual(true); }, 12000);
+        // لو زرار الالتقاط اليدوي ظهر، مفيش مهلة خطأ - الزرار نفسه هو مخرجه
+        const to = window.setTimeout(() => { if (!done && !manualShown) { done = true; setErr('محتاجين نشوفك بتبص يمين وشمال عشان نتأكد إنك شخص حقيقي. جرب تاني في نور أوضح وقرب وشك من الدايرة.'); } }, 45000);
+        return () => { window.clearInterval(iv); window.clearTimeout(to); window.clearTimeout(manualTo); };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [phase, liveness]);
 
@@ -106,8 +111,9 @@ export function LiveCapture({ title, hint, facing, liveness, maxW, onDone, onClo
                     : <>
                         <div style={{ color: '#cfc9ee', fontSize: 13.5, fontWeight: 600, minHeight: 20 }}>{note}</div>
                         {!liveness && <button type="button" onClick={capture} aria-label="التقط الصورة" style={{ marginTop: 10, width: 68, height: 68, borderRadius: '50%', border: '4px solid #fff', background: 'rgba(255,255,255,.25)', cursor: 'pointer' }} />}
-                        {liveness && SHOT && <button type="button" onClick={capture} aria-label="التقط الصورة (اختبار)" style={{ marginTop: 10, width: 68, height: 68, borderRadius: '50%', border: '4px solid #fff', background: 'rgba(255,255,255,.25)', cursor: 'pointer' }} />}
-                        {liveness && <div style={{ marginTop: 10, fontSize: 11.5, color: '#8f88b8' }}>الصورة بتتلقط لوحدها بعد الرمشة · الفحص بيتم على موبايلك، مفيش فيديو بيتحفظ</div>}
+                        {liveness && SHOT && !allowManual && <button type="button" onClick={capture} aria-label="التقط الصورة (اختبار)" style={{ marginTop: 10, width: 68, height: 68, borderRadius: '50%', border: '4px solid #fff', background: 'rgba(255,255,255,.25)', cursor: 'pointer' }} />}
+                        {liveness && allowManual && <button type="button" onClick={capture} style={{ marginTop: 10, padding: '12px 22px', borderRadius: 14, border: '2px solid rgba(255,255,255,.3)', background: 'rgba(255,255,255,.08)', color: '#fff', fontFamily: 'inherit', fontSize: 13.5, fontWeight: 700, cursor: 'pointer' }}>الحركة مش بتتقري؟ التقط يدوي من هنا</button>}
+                        {liveness && <div style={{ marginTop: 10, fontSize: 11.5, color: '#8f88b8' }}>الصورة بتتلقط لوحدها بعد ما تبص يمين وشمال · الفحص بيتم على موبايلك، مفيش فيديو بيتحفظ</div>}
                     </>}
         </div>
     </div>;

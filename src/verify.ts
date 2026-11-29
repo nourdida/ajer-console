@@ -1,5 +1,5 @@
 // التحقق من الشخصية على الجهاز نفسه (مفيش صورة بتروح لأي سيرفر تاني):
-// كشف الوجه + الرمشة (liveness) + بصمة الوجه للمطابقة بين السيلفي والبطاقة.
+// كشف الوجه + لف الوش يمين وشمال (liveness) + بصمة الوجه للمطابقة بين السيلفي والبطاقة.
 import * as faceapi from 'face-api.js';
 
 let modelsPromise: Promise<void> | null = null;
@@ -18,13 +18,6 @@ export function loadFaceModels(): Promise<void> {
     return modelsPromise;
 }
 
-type Pt = { x: number; y: number };
-
-// نسبة فتحة العين (EAR): قيمة عالية = عين مفتوحة، قيمة واطية = رمشة
-function eyeOpen(eye: Pt[]): number {
-    const d = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
-    return (d(eye[1], eye[5]) + d(eye[2], eye[4])) / (2 * d(eye[0], eye[3]));
-}
 
 const TINY_OPTS = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.45 });
 
@@ -37,10 +30,14 @@ export async function readLiveFace(video: HTMLVideoElement) {
     }
 }
 
-export function eyeOpenness(landmarks: faceapi.FaceLandmarks68): number {
-    const left = landmarks.getLeftEye();
-    const right = landmarks.getRightEye();
-    return (eyeOpen(left) + eyeOpen(right)) / 2;
+// نسبة مكان طرف الأنف بين ناحيتي الفك: ~0.5 وأنت باصص قدام، بتقل لما تبص يمين، بتزيد لما تبص شمال.
+// (الكاميرا الأمامية الخام معكوسة: يمينك بيظهر على شمال الصورة.)
+export function faceTurnRatio(landmarks: faceapi.FaceLandmarks68): number {
+    const jaw = landmarks.getJawOutline();
+    const tip = landmarks.getNose()[3];
+    const w = jaw[16].x - jaw[0].x;
+    if (w < 20) return NaN; // الوش صغير أوي في الكادر، القراءة مش مظبوطة
+    return (tip.x - jaw[0].x) / w;
 }
 
 export type FaceRead = { count: number; descriptor: Float32Array | null };
@@ -74,5 +71,14 @@ if (import.meta.env.VITE_SHOT === '1' && typeof window !== 'undefined') {
         const [ia, ib] = [await load(urlA), await load(urlB)];
         const [ra, rb] = [await readFaceFromImage(ia), await readFaceFromImage(ib)];
         return { countA: ra.count, countB: rb.count, distance: ra.descriptor && rb.descriptor ? faceDistance(ra.descriptor, rb.descriptor) : null };
+    };
+    // هوك اختبار تاني: بيرجع نسبة لف الوش لصورة ثابتة (للتحقق من اتجاه اليمين/الشمال على صور حقيقية).
+    (window as any).__ndTurnRatio = async (url: string) => {
+        await loadFaceModels();
+        const img = await new Promise<HTMLImageElement>((res, rej) => {
+            const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url;
+        });
+        const det = await faceapi.detectSingleFace(img, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.4 })).withFaceLandmarks();
+        return det ? faceTurnRatio(det.landmarks) : null;
     };
 }
