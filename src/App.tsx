@@ -1822,9 +1822,15 @@ function Drawer({ open, profile, myCount, email, onClose, onGuide, onSupport, on
 const SHOT = typeof import.meta !== 'undefined' && (import.meta as any).env && (import.meta as any).env.VITE_SHOT === '1';
 
 function AuthPage() {
-    const [mode, setMode] = useState<'login' | 'signup'>(() => {
-        try { return new URLSearchParams(window.location.search).get('shot_auth') === 'login' ? 'login' : 'signup'; } catch { return 'signup'; }
+    const [mode, setModeState] = useState<'login' | 'signup'>(() => {
+        try {
+            if (new URLSearchParams(window.location.search).get('shot_auth') === 'login') return 'login';
+            const saved = window.localStorage.getItem('nexus-auth-mode');
+            if (saved === 'login' || saved === 'signup') return saved;
+        } catch { /* ignore */ }
+        return 'signup';
     });
+    const setMode = (m: 'login' | 'signup') => { setModeState(m); try { window.localStorage.setItem('nexus-auth-mode', m); } catch { /* ignore */ } };
     const [email, setEmail] = useState('');
     const [pw, setPw] = useState('');
     const [busy, setBusy] = useState(false);
@@ -2147,14 +2153,7 @@ export function App() {
         return <TrackingDialog listing={tracking} lat={lat} lng={lng} exact={false} onClose={() => setTracking(null)} />;
     })()} </>;
     if (!profile) {
-        // حساب قديم مالهوش بروفايل على السيرفر (اتمسحت بياناته) — سجّل خروجه وارجع لشاشة التسجيل.
-        // حساب جديد لسه عاملها من ثواني بيكمّل بروفايله عادي.
-        const createdMs = user.metadata?.creationTime ? Date.parse(user.metadata.creationTime) : 0;
-        const isFreshSignup = createdMs > 0 && (Date.now() - createdMs) < 10 * 60 * 1000;
-        if (!isFreshSignup) {
-            window.setTimeout(() => fbSignOut().catch(() => {}), 0);
-            return <AuthPage />;
-        }
+        // حساب مسجل من غير بروفايل مكتمل (بياناته اتمسحت أو مكمّلش التسجيل) — يكمّل خطوة التوثيق، مش تسجيل خروج.
         return <ProfileForm initial={null} submitLabel="يلا نبدأ" onSave={saveProfile} skipMatch={(user.email || '').toLowerCase() === ADMIN_EMAIL} />;
     }
     if ((user.email || '').toLowerCase() !== ADMIN_EMAIL && (profile.verificationStatus === 'pending_review' || profile.verificationStatus === 'rejected')) {
