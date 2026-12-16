@@ -7,6 +7,11 @@ import './nexus-d.css';
 
 createRoot(document.getElementById('root')!).render(<FileRouter><SplashGate /><App /></FileRouter>);
 
+// المتصفح ميرجعش مكان تمرير قديم مع أول تحميل أو مع الرجوع للصفحة
+if ('scrollRestoration' in history) {
+  try { history.scrollRestoration = 'manual'; } catch { /* تجاهل */ }
+}
+
 // PWA: register service worker (offline shell + faster loads; harmless if unsupported)
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {

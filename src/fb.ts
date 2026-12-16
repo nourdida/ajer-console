@@ -42,7 +42,7 @@ export type DeviceDoc = {
 
 export type ExactLoc = { lat: number; lng: number };
 
-export type OrderStatus = 'requested' | 'accepted' | 'taken' | 'pickedup' | 'arrived' | 'delivered' | 'returning' | 'returned' | 'declined';
+export type OrderStatus = 'requested' | 'accepted' | 'taken' | 'pickedup' | 'arrived' | 'delivered' | 'returning' | 'returned' | 'declined' | 'cancelled';
 
 export type OrderDoc = {
     id: string; deviceId?: string; listingNumber?: number; title: string;
@@ -50,7 +50,7 @@ export type OrderDoc = {
     renterId: string; renterName: string; renterPhone?: string;
     pricePerDay: number; days: number; rent: number; deposit: number;
     fromMs?: number; deliveryFee?: number; promo?: string; discount?: number; payMethod?: string;
-    status: OrderStatus; createdMs: number; deliveredAt?: number;
+    status: OrderStatus; createdMs: number; deliveredAt?: number; cancelledMs?: number;
     courierId?: string; courierName?: string;
     handoverCheck?: CondDoc | null; returnCheck?: CondDoc | null;
     reviewed?: boolean;
@@ -203,6 +203,11 @@ export async function fbUpdateOrder(id: string, patch: Partial<OrderDoc>) {
 
 export async function fbDeleteOrder(id: string) {
     await deleteDoc(doc(db, 'orders', id));
+}
+
+// إلغاء المستأجر لطلبه: بنسجّل الطلب كـ"اتلغى" بدل ما نمسحه، عشان يفضل في سجل طلباته.
+export async function fbCancelOrder(id: string) {
+    await updateDoc(doc(db, 'orders', id), { status: 'cancelled', cancelledMs: Date.now() });
 }
 
 // ---------- المحادثات ----------

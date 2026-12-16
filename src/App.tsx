@@ -5,7 +5,7 @@ import { readFaceFromImage, faceDistance, MATCH_STRONG } from './verify';
 import {
     useAuthUser, useProfile, useDevices, useOrders, useMyChats, useMessages, useComplaints, useAllUsers,
     fbSignUp, fbSignIn, fbSignOut, fbResetPassword, fbSaveProfile, fbAddDevice, fbUpdateDevice, fbDeleteDevice, useExactLocations,
-    fbCreateOrder, fbUpdateOrder, fbDeleteOrder, fbOpenChat, fbSendMessage, fbAddComplaint, fbCloseComplaint, fbDeleteUser, fbSetVerification,
+    fbCreateOrder, fbUpdateOrder, fbCancelOrder, fbOpenChat, fbSendMessage, fbAddComplaint, fbCloseComplaint, fbDeleteUser, fbSetVerification,
     authErrorAr, dmChannelId, orderChannelId, ORDER_BUSY,
     type DeviceDoc, type OrderDoc, type ReviewEntry, type OrderStatus, type ChatDoc, type ProfileDoc, type AdminUserDoc, type ComplaintDoc,
 } from './fb';
@@ -190,7 +190,7 @@ function fileToSmallDataUrl(f: File, maxW: number, cb: (url: string) => void) {
 }
 function yom(n: number) { return n === 1 ? 'يوم' : n === 2 ? 'يومين' : `${n} أيام`; }
 function statusAr(s: OrderStatus): string {
-    return ({ requested: 'الطلب عند المالك', accepted: 'بنستنى مندوب يستلمه', taken: 'مندوب استلم الطلب', pickedup: 'المندوب في الطريق للمستأجر', arrived: 'المندوب وصل عند المستأجر', delivered: 'قيد الإيجار', returning: 'الإرجاع جاري', returned: 'اترجع خلاص', declined: 'اترفض' } as Record<OrderStatus, string>)[s];
+    return ({ requested: 'الطلب عند المالك', accepted: 'بنستنى مندوب يستلمه', taken: 'مندوب استلم الطلب', pickedup: 'المندوب في الطريق للمستأجر', arrived: 'المندوب وصل عند المستأجر', delivered: 'قيد الإيجار', returning: 'الإرجاع جاري', returned: 'اترجع خلاص', declined: 'اترفض', cancelled: 'اتلغى' } as Record<OrderStatus, string>)[s];
 }
 const STAGE_OF: Record<string, number> = { accepted: 0, taken: 0, pickedup: 2, arrived: 3, delivered: 3 };
 function areaName(a: string) { return a === 'زايد' ? 'الشيخ زايد' : '6 أكتوبر'; }
@@ -697,7 +697,9 @@ function ReviewPage({ order, consoles, onSubmit }: { order: OrderDoc | null; con
     </div>;
 }
 
-function OrdersPage({ myOrders, consoles, onTrack, onCancelRequest, onOpenOrder, onRate }: { myOrders: OrderDoc[]; consoles: ConsoleListing[]; onTrack: (l: ConsoleListing) => void; onCancelRequest: (id: string) => void; onOpenOrder: () => void; onRate: (o: OrderDoc) => void }) {
+function OrdersPage({ myOrders, consoles, onTrack, onCancelRequest, onOpenOrder, onRate }: { myOrders: OrderDoc[]; consoles: ConsoleListing[]; onTrack: (l: ConsoleListing) => void; onCancelRequest: (id: string) => Promise<boolean>; onOpenOrder: () => void; onRate: (o: OrderDoc) => void }) {
+    const [confirmId, setConfirmId] = useState<string | null>(null);
+    const [cancellingId, setCancellingId] = useState<string | null>(null);
     const photoFor = (o: OrderDoc) => {
         const l = consoles.find(c => c.id === o.deviceId);
         if (l) return l.photoData || PHOTOS[l.photoKey || l.kind.toLowerCase()];
@@ -707,7 +709,7 @@ function OrdersPage({ myOrders, consoles, onTrack, onCancelRequest, onOpenOrder,
     const ACTIVE: OrderStatus[] = ['accepted', 'taken', 'pickedup', 'arrived'];
     const live = myOrders.filter(o => ACTIVE.includes(o.status) || o.status === 'delivered' || o.status === 'returning');
     const waiting = myOrders.filter(o => o.status === 'requested');
-    const history = myOrders.filter(o => o.status === 'returned' || o.status === 'declined').sort((a, b) => b.createdMs - a.createdMs);
+    const history = myOrders.filter(o => o.status === 'returned' || o.status === 'declined' || o.status === 'cancelled').sort((a, b) => b.createdMs - a.createdMs);
     const remainingDays = (o: OrderDoc) => {
         const start = o.deliveredAt || o.createdMs;
         return Math.max(0, Math.ceil((start + o.days * 86400000 - Date.now()) / 86400000));
@@ -732,6 +734,7 @@ function OrdersPage({ myOrders, consoles, onTrack, onCancelRequest, onOpenOrder,
                 {ACTIVE.includes(o.status) && <span className="nd-chip2 on">جاري التوصيل</span>}
                 {o.status === 'returned' && <span className="nd-chip2">مكتمل</span>}
                 {o.status === 'declined' && <span className="nd-chip2">اترفض</span>}
+                {o.status === 'cancelled' && <span className="nd-chip2">اتلغى</span>}
             </div>
             {isLive && <>
                 {ACTIVE.includes(o.status) && <div className="nd-pbar" style={{ marginTop: 12 }}><i style={{ width: `${progressFor(o)}%` }} /></div>}
@@ -742,8 +745,24 @@ function OrdersPage({ myOrders, consoles, onTrack, onCancelRequest, onOpenOrder,
             </>}
             {o.status === 'requested' && <>
                 <div className="nd-note" style={{ marginTop: 8 }}>المالك لسه مردش. هيوصلك رده هنا وفي حسابك.</div>
-                <button type="button" className="nd-btn2" style={{ marginTop: 10, padding: 10, width: '100%' }} onClick={() => onCancelRequest(o.id)}>إلغاء الطلب</button>
+                {confirmId === o.id
+                    ? <div className="nd-card" style={{ marginTop: 10, marginBottom: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        <b style={{ fontSize: 13.5 }}>متأكد إنك عايز تلغي الطلب؟</b>
+                        <div className="nd-note">لو لغيت، الطلب هيتشال من عند المالك ومش هيتنفذ. هيفضل في سجل طلباتك مكتوب عليه «اتلغى».</div>
+                        <div style={{ display: 'flex', gap: 8 }}>
+                            <button type="button" className="nd-btn" style={{ flex: 1, padding: 10, border: 0 }} disabled={cancellingId === o.id} onClick={async () => {
+                                if (cancellingId) return;
+                                setCancellingId(o.id);
+                                const ok = await onCancelRequest(o.id);
+                                setCancellingId(null);
+                                if (ok) setConfirmId(null);
+                            }}>{cancellingId === o.id ? 'بنلغي...' : 'أيوه، الغي الطلب'}</button>
+                            <button type="button" className="nd-btn2" style={{ flex: 1, padding: 10 }} disabled={cancellingId === o.id} onClick={() => setConfirmId(null)}>لا، رجعني</button>
+                        </div>
+                    </div>
+                    : <button type="button" className="nd-btn2" style={{ marginTop: 10, padding: 10, width: '100%' }} onClick={() => setConfirmId(o.id)}>إلغاء الطلب</button>}
             </>}
+            {o.status === 'cancelled' && <div className="nd-note" style={{ marginTop: 8 }}>انت لغيت الطلب ده{o.cancelledMs ? ` · ${new Date(o.cancelledMs).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' })}` : ''}. مفيش حاجة اتنفذت منه، وتقدر تطلب جهاز تاني من الإعلانات.</div>}
             {o.status === 'returned' && (o.reviewed
                 ? <div style={{ marginTop: 10, fontSize: 13, color: 'var(--nd-acctext)', fontWeight: 700 }}>تم التقييم، شكرًا ✓</div>
                 : <button type="button" className="nd-btn2" style={{ marginTop: 12, padding: 10, width: '100%' }} onClick={() => onRate(o)}>قيّم تجربتك ←</button>)}
@@ -899,7 +918,7 @@ function MapPage({ consoles, onOpen, exactLoc }: { consoles: ConsoleListing[]; o
     </div>;
 }
 
-function RequestPage({ target, hasOpenRequest, busy, onConfirm }: { target: { title: string; owner: string; ownerLine: string; pricePerDay: number; deposit: number; number: number; deviceId?: string; ownerId?: string; kind?: string; photoKey?: string; photoData?: string } | null; hasOpenRequest: boolean; busy: Set<number>; onConfirm: (r: { days: number; rent: number; deposit: number; fromMs: number; deliveryFee: number; promo: string; discount: number; payMethod: string }) => void }) {
+function RequestPage({ target, hasOpenRequest, busy, onConfirm }: { target: { title: string; owner: string; ownerLine: string; pricePerDay: number; deposit: number; number: number; deviceId?: string; ownerId?: string; kind?: string; photoKey?: string; photoData?: string } | null; hasOpenRequest: boolean; busy: Set<number>; onConfirm: (r: { days: number; rent: number; deposit: number; fromMs: number; deliveryFee: number; promo: string; discount: number; payMethod: string }) => Promise<boolean> }) {
     const [days, setDays] = useState(2);
     const [fromMs, setFromMs] = useState<number | null>(null);
     const [payMethod, setPayMethod] = useState('كاش عند الاستلام');
@@ -910,6 +929,8 @@ function RequestPage({ target, hasOpenRequest, busy, onConfirm }: { target: { ti
     const [termsAccepted, setTermsAccepted] = useState(false);
     const [termsOpen, setTermsOpen] = useState(false);
     const [done, setDone] = useState(false);
+    const [sending, setSending] = useState(false);
+    const [sendError, setSendError] = useState('');
     const topbar = (title: string) => <div className="nd-topbar"><Link className="nd-back" to="/detail" aria-label="رجوع"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5l7 7-7 7"/></svg></Link><b>{title}</b><span style={{ width: 38 }} /></div>;
     if (!target) return <div className="nd-page">{topbar('الحجز')}
         <div className="nd-card" style={{ margin: '18px 22px' }}><div className="nd-note" style={{ marginBottom: 10 }}>مفيش جهاز متختار. ارجع للإعلانات واختار جهاز، وبعدين دوس اطلب الجهاز.</div><Link className="nd-linklike" to="/">شوف الإعلانات</Link></div>
@@ -950,6 +971,18 @@ function RequestPage({ target, hasOpenRequest, busy, onConfirm }: { target: { ti
         if (!code) { setPromo(''); setPromoError(''); return; }
         if (PROMO_CODES[code]) { setPromo(code); setPromoError(''); }
         else { setPromo(''); setPromoError('الكود ده مش صحيح أو خلص. جرب NEXUS10.'); }
+    };
+    const submit = async () => {
+        if (!ready || sending) return;
+        setSending(true);
+        setSendError('');
+        let ok = false;
+        try { ok = await onConfirm({ days, rent, deposit: target.deposit, fromMs: fromMs || Date.now(), deliveryFee, promo, discount, payMethod }); }
+        catch { ok = false; }
+        setSending(false);
+        // شاشة النجاح بتظهر بس لما السيرفر يستلم الطلب فعلاً. لو الكتابة فشلت، المستخدم يفضل على الفورم ويشوف الخطأ ويجرب تاني.
+        if (ok) setDone(true);
+        else setSendError('الطلب ماتبعتش للسيرفر. اتأكد من النت وجرب تاني — بياناتك لسه زي ما هي.');
     };
     const photo = target.photoData || (target.photoKey || target.kind ? PHOTOS[target.photoKey || (target.kind || '').toLowerCase()] : '');
     const checkSvg = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>;
@@ -1011,8 +1044,9 @@ function RequestPage({ target, hasOpenRequest, busy, onConfirm }: { target: { ti
             <div className="nd-note" style={{ textAlign: 'center' }}>الدفع {payMethod === 'كاش عند الاستلام' ? 'كاش' : payMethod} عند الاستلام · التأمين بيرجع كامل بعد الفحص</div>
             {!ready && <div className="nd-note" style={{ textAlign: 'center' }}>اختار يوم استلام فاضي من التقويم، ووافق على التتبع وعقد الإيجار عشان تقدر تأكد.</div>}
         </div>
-        <div className="nd-bottombar">
-            <button type="button" className="nd-btn" style={{ flex: 1, border: 0 }} disabled={!ready} onClick={() => { if (!ready) return; onConfirm({ days, rent, deposit: target.deposit, fromMs: fromMs || Date.now(), deliveryFee, promo, discount, payMethod }); setDone(true); }}>أكد الحجز</button>
+        <div className="nd-bottombar" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8, ...(sendError ? { background: 'var(--nd-bg)' } : {}) }}>
+            {sendError && <div className="nd-err" role="alert" style={{ textAlign: 'center' }}>{sendError}</div>}
+            <button type="button" className="nd-btn" style={{ flex: 1, border: 0 }} disabled={!ready || sending} onClick={submit}>{sending ? 'بنبعت الطلب...' : sendError ? 'جرب تبعت الطلب تاني' : 'أكد الحجز'}</button>
         </div>
         {termsOpen && <TermsDialog onAccept={() => { setTermsAccepted(true); setTermsOpen(false); }} onClose={() => setTermsOpen(false)} />}
     </div>;
@@ -1444,7 +1478,7 @@ function ProfileForm({ initial, submitLabel, onSave, onBack, skipMatch }: { init
 
 function ProfilePage({ profile, myUid, email, myOrders, incoming, myListings, orders, rentalOrder, chats, onEditProfile, onReturn, onReturnCheck, onCancelRequest, onDeleteListing, onChat, onTrack, onOwnerAnswer, onOpenChat, onSupport, onComplain, onSignOut }: {
     profile: UserProfile; myUid: string; email: string; myOrders: OrderDoc[]; incoming: OrderDoc[]; myListings: ConsoleListing[]; orders: OrderDoc[]; rentalOrder: OrderDoc | null; chats: ChatDoc[];
-    onEditProfile: () => void; onReturn: () => void; onReturnCheck: (v: CondState) => void; onCancelRequest: (id: string) => void;
+    onEditProfile: () => void; onReturn: () => void; onReturnCheck: (v: CondState) => void; onCancelRequest: (id: string) => Promise<boolean>;
     onDeleteListing: (id: string) => void; onChat: (name: string, suggestions?: string[], channelId?: string) => void; onTrack: (l: ConsoleListing) => void;
     onOwnerAnswer: (o: OrderDoc, ok: boolean) => void; onOpenChat: (c: ChatDoc) => void; onSupport: () => void; onComplain: () => void; onSignOut: () => void;
 }) {
@@ -1464,7 +1498,7 @@ function ProfilePage({ profile, myUid, email, myOrders, incoming, myListings, or
             <div style={{ marginTop: 10 }}><span className="nd-chip2" style={{ background: 'var(--nd-acc2)', color: '#fff' }}>المستوى {tier.name} · {tier.perk}</span></div>
         </div>
         <div style={{ padding: '18px 22px 0', display: 'flex', gap: 10 }}>
-            <div className="nd-stat"><b>{myOrders.filter(o => o.status !== 'declined').length}</b><span>تأجيرات</span></div>
+            <div className="nd-stat"><b>{myOrders.filter(o => o.status !== 'declined' && o.status !== 'cancelled').length}</b><span>تأجيرات</span></div>
             <div className="nd-stat"><b>{myListings.length}</b><span>أجهزة معروضة</span></div>
             <div className="nd-stat"><b>{myRating}</b><span>تقييمي</span></div>
         </div>
@@ -1947,6 +1981,24 @@ export function App() {
 
     const run = (p: Promise<any>, msg: string) => p.catch((e) => { console.warn(e); setErrNote(msg); });
 
+    // الصفحة تبدأ دايمًا من فوق: بنصفّر مكان التمرير مع أول تحميل ومع كل تنقل بين الصفحات،
+    // عشان هيدر الترحيب مايتقصّش لو المتصفح رجّع مكان تمرير قديم أو لو الحاوية (#root) كانت متزحلقة.
+    const pathNow = useHashPath();
+    const resetScroll = () => {
+        try {
+            window.scrollTo(0, 0);
+            const r = document.getElementById('root');
+            if (r) r.scrollTop = 0;
+        } catch { /* تجاهل */ }
+    };
+    useEffect(() => { resetScroll(); }, [pathNow]);
+    useEffect(() => {
+        resetScroll();
+        window.addEventListener('pageshow', resetScroll);
+        window.addEventListener('load', resetScroll);
+        return () => { window.removeEventListener('pageshow', resetScroll); window.removeEventListener('load', resetScroll); };
+    }, []);
+
     const [themeMode, setThemeMode] = useState<'dark' | 'light'>(() => (typeof localStorage !== 'undefined' && localStorage.getItem('nexus-theme') === 'light') ? 'light' : 'dark');
     useEffect(() => {
         const root = document.documentElement;
@@ -2117,17 +2169,34 @@ export function App() {
             lat: data.lat + fuzzLoc[0], lng: data.lng + fuzzLoc[1], status: 'open', createdAt: Date.now(),
         }, { lat: data.lat, lng: data.lng }), 'الإعلان ماتنشرش. اتأكد من النت وجرب تاني.');
     };
-    const confirmRequest = (r: { days: number; rent: number; deposit: number; fromMs: number; deliveryFee: number; promo: string; discount: number; payMethod: string }) => {
-        if (!requestTarget || !user || !profile || !requestTarget.deviceId || !requestTarget.ownerId) return;
-        if (requestTarget.ownerId === uid) { setErrNote('مينفعش تطلب جهازك أنت. ده إعلانك.'); return; }
-        run(fbCreateOrder({
-            deviceId: requestTarget.deviceId, listingNumber: requestTarget.number, title: requestTarget.title,
-            ownerId: requestTarget.ownerId, ownerName: requestTarget.owner,
-            renterId: uid, renterName: profile.name, renterPhone: profile.phone,
-            pricePerDay: requestTarget.pricePerDay, days: r.days, rent: r.rent, deposit: r.deposit,
-            fromMs: r.fromMs, deliveryFee: r.deliveryFee, promo: r.promo, discount: r.discount, payMethod: r.payMethod,
-            status: 'requested', createdMs: Date.now(), handoverCheck: null, returnCheck: null,
-        }), 'الطلب ماتبعتش. اتأكد من النت وجرب تاني.');
+    const confirmRequest = async (r: { days: number; rent: number; deposit: number; fromMs: number; deliveryFee: number; promo: string; discount: number; payMethod: string }): Promise<boolean> => {
+        if (!requestTarget || !user || !profile || !requestTarget.deviceId || !requestTarget.ownerId) return false;
+        if (requestTarget.ownerId === uid) { setErrNote('مينفعش تطلب جهازك أنت. ده إعلانك.'); return false; }
+        try {
+            await fbCreateOrder({
+                deviceId: requestTarget.deviceId, listingNumber: requestTarget.number, title: requestTarget.title,
+                ownerId: requestTarget.ownerId, ownerName: requestTarget.owner,
+                renterId: uid, renterName: profile.name, renterPhone: profile.phone,
+                pricePerDay: requestTarget.pricePerDay, days: r.days, rent: r.rent, deposit: r.deposit,
+                fromMs: r.fromMs, deliveryFee: r.deliveryFee, promo: r.promo, discount: r.discount, payMethod: r.payMethod,
+                status: 'requested', createdMs: Date.now(), handoverCheck: null, returnCheck: null,
+            });
+            return true;
+        } catch (e) {
+            console.warn(e);
+            return false;
+        }
+    };
+    // إلغاء الطلب: بنسجّله كـ"اتلغى" بدل ما نمسحه، عشان يفضل ظاهر في سجل المستأجر.
+    const cancelRequest = async (id: string): Promise<boolean> => {
+        try {
+            await fbCancelOrder(id);
+            return true;
+        } catch (e) {
+            console.warn(e);
+            setErrNote('الطلب ماتلغاش. اتأكد من النت وجرب تاني.');
+            return false;
+        }
     };
     const ownerAnswer = (o: OrderDoc, ok: boolean) => {
         if (!profile) return;
@@ -2204,7 +2273,7 @@ export function App() {
         <Routes>
             <Route path="/" element={<Home consoles={consoles} profile={profile} onOpenConsole={openDetail} adminEntry={{ show: isAdminEmail, pending: pendingVerifyCount, onOpen: () => { setAdminRole('admin'); window.location.hash = '/admin'; } }} />} />
             <Route path="/map" element={<MapPage consoles={consoles} onOpen={openDetail} exactLoc={exactLoc} />} />
-            <Route path="/orders" element={<OrdersPage myOrders={myOrders} consoles={consoles} onTrack={setTracking} onCancelRequest={(id) => run(fbDeleteOrder(id), 'الطلب ماتلغاش. جرب تاني.')} onOpenOrder={() => { window.location.hash = '/order'; }} onRate={(o) => { setReviewTarget(o); window.location.hash = '/review'; }} />} />
+            <Route path="/orders" element={<OrdersPage myOrders={myOrders} consoles={consoles} onTrack={setTracking} onCancelRequest={cancelRequest} onOpenOrder={() => { window.location.hash = '/order'; }} onRate={(o) => { setReviewTarget(o); window.location.hash = '/review'; }} />} />
             <Route path="/add" element={<AddPage onAdd={addListing} blocked={!!rentalOrder} profile={profile} />} />
             <Route path="/admin" element={adminRole === 'courier'
                 ? <CourierPanel feed={courierFeed} myUid={uid} myName={profile.name} exactLoc={exactLoc}
@@ -2225,7 +2294,7 @@ export function App() {
                 onEditProfile={() => setEditProfile(true)}
                 onReturn={renterReturn}
                 onReturnCheck={(v) => rentalOrder && run(fbUpdateOrder(rentalOrder.id, { returnCheck: v }), 'ماتحفظتش. جرب تاني.')}
-                onCancelRequest={(id) => run(fbDeleteOrder(id), 'الطلب ماتلغاش. جرب تاني.')}
+                onCancelRequest={cancelRequest}
                 onDeleteListing={(id) => run(fbDeleteDevice(id), 'الإعلان ماتمسحش. جرب تاني.')}
                 onChat={handleChat} onTrack={setTracking} onOwnerAnswer={ownerAnswer}
                 onOpenChat={(c) => setChatWith({ name: chatNameOf(c), channelId: c.id })}
