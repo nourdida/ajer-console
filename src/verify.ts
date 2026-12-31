@@ -40,37 +40,150 @@ export function faceTurnRatio(landmarks: faceapi.FaceLandmarks68): number {
     return (tip.x - jaw[0].x) / w;
 }
 
-export type FaceRead = { count: number; descriptor: Float32Array | null };
+export type ImageClarity = {
+    status: 'clear' | 'usable' | 'unreadable';
+    brightness: number;
+    sharpness: number;
+    glareRatio: number;
+    reasonAr: string;
+};
 
-// قراءة وش من صورة ثابتة (سيلفي متلقط أو صورة البطاقة) - SSD أدق للصور الثابتة.
-// الوش على البطاقة المصرية صغير ومغطى بهولوجرام أحيانًا: بنجرب المقاس الأصلي بعتبة عادية،
-// وبعدين نسخة مكبرة ٢× بعتبة أوطى، ولو فيه أكتر من وش بناخد أوضحهم بدل الرفض.
-export async function readFaceFromImage(img: HTMLImageElement | HTMLCanvasElement): Promise<FaceRead> {
+// فحص سريع لجودة الصورة على الجهاز قبل ما نبدأ محاولات التعرف:
+// بنرفض بس لو الصورة فعلاً مظلمة جداً، أو بيضاء تماماً من اللمعة، أو مهزوزة/ممسوحة بشدة.
+export function assessImageClarity(img: HTMLImageElement | HTMLCanvasElement): ImageClarity {
+    const w = (img as HTMLImageElement).naturalWidth || (img as HTMLCanvasElement).width;
+    const h = (img as HTMLImageElement).naturalHeight || (img as HTMLCanvasElement).height;
+    if (!w || !h) {
+        return { status: 'unreadable', brightness: 0, sharpness: 0, glareRatio: 0, reasonAr: 'الصورة مش مقروءة خالص، جرّب تصوّر تاني.' };
+    }
+    const sampleW = Math.min(240, w);
+    const sampleH = Math.max(1, Math.round((h / w) * sampleW));
+    const c = document.createElement('canvas');
+    c.width = sampleW;
+    c.height = sampleH;
+    const ctx = c.getContext('2d');
+    if (!ctx) {
+        return { status: 'usable', brightness: 128, sharpness: 100, glareRatio: 0, reasonAr: '' };
+    }
+    ctx.drawImage(img, 0, 0, sampleW, sampleH);
+    const pixels = ctx.getImageData(0, 0, sampleW, sampleH).data;
+    const total = sampleW * sampleH;
+    const gray = new Float32Array(total);
+    let sum = 0;
+    let bright = 0;
+    let dark = 0;
+    for (let i = 0; i < total; i++) {
+        const lum = 0.299 * pixels[i * 4] + 0.587 * pixels[i * 4 + 1] + 0.114 * pixels[i * 4 + 2];
+        gray[i] = lum;
+        sum += lum;
+        if (lum >= 246) bright++;
+        if (lum <= 18) dark++;
+    }
+    const brightness = sum / total;
+    const glareRatio = bright / total;
+    const darkRatio = dark / total;
+
+    // قياس حدّة الصورة (Laplacian variance)
+    let lapSum = 0;
+    let lapSq = 0;
+    let count = 0;
+    for (let y = 1; y < sampleH - 1; y++) {
+        for (let x = 1; x < sampleW - 1; x++) {
+            const idx = y * sampleW + x;
+            const lap = -4 * gray[idx] + gray[idx - 1] + gray[idx + 1] + gray[idx - sampleW] + gray[idx + sampleW];
+            lapSum += lap;
+            lapSq += lap * lap;
+            count++;
+        }
+    }
+    const lapMean = count ? lapSum / count : 0;
+    const sharpness = count ? lapSq / count - lapMean * lapMean : 0;
+
+    if (brightness < 28 || darkRatio > 0.85) {
+        return { status: 'unreadable', brightness, sharpness, glareRatio, reasonAr: 'الصورة اللي صورتها مظلمة جداً ومش واضحة. شغّل نور أوضح وصوّر تاني.' };
+    }
+    if (brightness > 240 || glareRatio > 0.72) {
+        return { status: 'unreadable', brightness, sharpness, glareRatio, reasonAr: 'الصورة فيها إضاءة أو لمعة شديدة جداً مخفية التفاصيل. ابعد عن مصدر الضوء المباشر وصوّر تاني.' };
+    }
+    if (sharpness < 14) {
+        return { status: 'unreadable', brightness, sharpness, glareRatio, reasonAr: 'الصورة اللي صورتها مهزوزة ومش واضحة خالص. ثبّت إيدك وصوّر تاني.' };
+    }
+    if (sharpness < 45 || brightness < 55 || glareRatio > 0.35) {
+        return { status: 'usable', brightness, sharpness, glareRatio, reasonAr: 'الإضاءة أو الوضوح متوسطين، بس هنحاول نقراها بكل التفاصيل.' };
+    }
+    return { status: 'clear', brightness, sharpness, glareRatio, reasonAr: '' };
+}
+
+function makeEnhancedCanvas(img: HTMLImageElement | HTMLCanvasElement, scale = 1, rotateDeg = 0): HTMLCanvasElement {
+    const w = (img as HTMLImageElement).naturalWidth || (img as HTMLCanvasElement).width;
+    const h = (img as HTMLImageElement).naturalHeight || (img as HTMLCanvasElement).height;
+    const sw = Math.round(w * scale);
+    const sh = Math.round(h * scale);
+    const swap = rotateDeg === 90 || rotateDeg === 270;
+    const c = document.createElement('canvas');
+    c.width = swap ? sh : sw;
+    c.height = swap ? sw : sh;
+    const ctx = c.getContext('2d');
+    if (!ctx) return c;
+    ctx.save();
+    ctx.filter = 'contrast(1.18) brightness(1.06)';
+    ctx.translate(c.width / 2, c.height / 2);
+    if (rotateDeg) ctx.rotate((rotateDeg * Math.PI) / 180);
+    ctx.drawImage(img, -sw / 2, -sh / 2, sw, sh);
+    ctx.restore();
+    return c;
+}
+
+export type FaceRead = { count: number; descriptor: Float32Array | null; attempt?: string };
+
+// قراءة وش من صورة ثابتة (سيلفي أو صورة البطاقة):
+// بنجرب كذا طريقة قبل ما نقول مش قادرين نقراها:
+// ١) المقاس الأصلي، ٢) نسخة محسّنة إضاءة وتباين، ٣) تكبير ٢×، ٤) تدوير 90/180/270 درجة، ٥) TinyFaceDetector احتياطي.
+export async function readFaceFromImage(img: HTMLImageElement | HTMLCanvasElement, allowRotate = true): Promise<FaceRead> {
     try {
         const w = (img as HTMLImageElement).naturalWidth || (img as HTMLCanvasElement).width;
         const h = (img as HTMLImageElement).naturalHeight || (img as HTMLCanvasElement).height;
         if (!w || !h) return { count: 0, descriptor: null };
-        const upscale = (scale: number): HTMLCanvasElement => {
-            const c = document.createElement('canvas');
-            c.width = Math.round(w * scale); c.height = Math.round(h * scale);
-            const ctx = c.getContext('2d');
-            if (ctx) ctx.drawImage(img, 0, 0, c.width, c.height);
-            return c;
-        };
-        let src: HTMLImageElement | HTMLCanvasElement = img;
-        let all = await faceapi.detectAllFaces(src, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.35 }));
-        if (all.length === 0) {
-            src = upscale(2);
-            all = await faceapi.detectAllFaces(src, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.3 }));
+
+        const tries: Array<{ label: string; getSrc: () => HTMLImageElement | HTMLCanvasElement; opts: faceapi.SsdMobilenetv1Options | faceapi.TinyFaceDetectorOptions }> = [
+            { label: 'orig-ssd', getSrc: () => img, opts: new faceapi.SsdMobilenetv1Options({ minConfidence: 0.35 }) },
+            { label: 'enhanced-ssd', getSrc: () => makeEnhancedCanvas(img, 1, 0), opts: new faceapi.SsdMobilenetv1Options({ minConfidence: 0.28 }) },
+            { label: 'upscale2x-ssd', getSrc: () => makeEnhancedCanvas(img, 2, 0), opts: new faceapi.SsdMobilenetv1Options({ minConfidence: 0.26 }) },
+            { label: 'tiny-fallback', getSrc: () => makeEnhancedCanvas(img, 1.5, 0), opts: new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.3 }) },
+        ];
+        if (allowRotate) {
+            for (const deg of [90, 270, 180]) {
+                tries.push({
+                    label: `rot${deg}-ssd`,
+                    getSrc: () => makeEnhancedCanvas(img, 1, deg),
+                    opts: new faceapi.SsdMobilenetv1Options({ minConfidence: 0.3 }),
+                });
+            }
         }
-        if (all.length === 0) return { count: 0, descriptor: null };
-        // الوصف (بصمة الوجه): على نفس النسخة اللي اتكشف عليها، ولو فشل جرب النسخة التانية
-        let det = await faceapi.detectSingleFace(src, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.3 })).withFaceLandmarks().withFaceDescriptor();
-        if (!det || !det.descriptor) {
-            const other = src === img ? upscale(2) : img;
-            det = await faceapi.detectSingleFace(other, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.3 })).withFaceLandmarks().withFaceDescriptor() || det;
+
+        let bestCount = 0;
+        let fallbackSrc: HTMLImageElement | HTMLCanvasElement | null = null;
+
+        for (const t of tries) {
+            const src = t.getSrc();
+            const all = await faceapi.detectAllFaces(src, t.opts);
+            if (all.length === 0) continue;
+            if (all.length > bestCount) { bestCount = all.length; fallbackSrc = src; }
+            const det = await faceapi.detectSingleFace(src, t.opts).withFaceLandmarks().withFaceDescriptor();
+            if (det && det.descriptor) {
+                return { count: all.length, descriptor: det.descriptor, attempt: t.label };
+            }
         }
-        return { count: all.length, descriptor: det && det.descriptor ? det.descriptor : null };
+
+        if (bestCount > 0 && fallbackSrc) {
+            // محاولة أخيرة لاستخراج بصمة الوجه بعتبة أوطى على أوضح نسخة
+            const det = await faceapi
+                .detectSingleFace(fallbackSrc, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.22 }))
+                .withFaceLandmarks()
+                .withFaceDescriptor();
+            return { count: bestCount, descriptor: det && det.descriptor ? det.descriptor : null, attempt: 'retry-low' };
+        }
+        return { count: 0, descriptor: null };
     } catch {
         return { count: 0, descriptor: null };
     }

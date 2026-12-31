@@ -9,15 +9,73 @@ import {
 import {
     collection, doc, setDoc, getDoc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy,
 } from 'firebase/firestore';
-import { auth, db } from './firebase';
+import { httpsCallable } from 'firebase/functions';
+import { auth, db, functions } from './firebase';
 
 export type CondDoc = { checks: boolean[]; photos: string[] };
+
+export type AiVerifyKind = 'selfie' | 'idFront' | 'idBack';
+
+export type AiVerifyResult = {
+    clarity: 'clear' | 'usable' | 'unreadable';
+    clarityScore: number;
+    detectedType: 'selfie' | 'egyptian_id_front' | 'egyptian_id_back' | 'other_document' | 'unknown';
+    faceVisible: boolean;
+    decision: 'accepted' | 'needs_review' | 'retake_unclear';
+    summaryAr: string;
+    issuesAr: string[];
+    hintsAr: string[];
+    extractedName?: string;
+    nationalIdValidLength?: boolean;
+    nationalIdLast4?: string;
+};
+
+export type AiCompareResult = {
+    match: 'strong' | 'uncertain' | 'mismatch';
+    confidence: number;
+    summaryAr: string;
+};
+
+export type AiVerificationMeta = {
+    selfie?: string;
+    idFront?: string;
+    idBack?: string;
+    matchNote?: string;
+    nationalIdLast4?: string;
+    extractedName?: string;
+    checkedAt: number;
+};
 
 export type ProfileDoc = {
     name: string; age: string; phone: string; avatar: string; address: string;
     photo?: string; idPhoto?: string; idPhotoBack?: string; email?: string; createdAt?: number;
     selfie?: string; verificationStatus?: 'verified' | 'pending_review' | 'rejected';
+    aiVerification?: AiVerificationMeta;
 };
+
+// تحليل الصورة بالذكاء الاصطناعي عن طريق Firebase Cloud Function (Gemini API).
+// لو الدالة لسه مش مرفوعة أو النت ضعيف، بنرجّع null عشان التطبيق يكمل بالفحص المحلي ومايتوقفش.
+export async function fbVerifyIdentityImage(kind: AiVerifyKind, imageDataUrl: string): Promise<AiVerifyResult | null> {
+    try {
+        const fn = httpsCallable<{ kind: AiVerifyKind; imageDataUrl: string }, AiVerifyResult>(functions, 'verifyIdentityImage');
+        const res = await fn({ kind, imageDataUrl });
+        return res.data || null;
+    } catch (e) {
+        console.warn('verifyIdentityImage fallback:', e);
+        return null;
+    }
+}
+
+export async function fbCompareIdentityImages(selfieDataUrl: string, idFrontDataUrl: string): Promise<AiCompareResult | null> {
+    try {
+        const fn = httpsCallable<{ selfieDataUrl: string; idFrontDataUrl: string }, AiCompareResult>(functions, 'compareIdentityImages');
+        const res = await fn({ selfieDataUrl, idFrontDataUrl });
+        return res.data || null;
+    } catch (e) {
+        console.warn('compareIdentityImages fallback:', e);
+        return null;
+    }
+}
 
 export async function fbSetVerification(uid: string, status: 'verified' | 'rejected') {
     await updateDoc(doc(db, 'users', uid), { verificationStatus: status });
