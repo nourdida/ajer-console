@@ -77,7 +77,7 @@ export function LiveCapture({ title, hint, facing, liveness, maxW, onDone, onClo
         const ctx = c.getContext('2d'); if (!ctx) return;
         if (facing === 'user') { ctx.translate(c.width, 0); ctx.scale(-1, 1); }
         ctx.drawImage(v, 0, 0, c.width, c.height);
-        setShotUrl(c.toDataURL('image/jpeg', 0.72));
+        setShotUrl(c.toDataURL('image/jpeg', 0.90));
         setPhase('shot');
     };
 
