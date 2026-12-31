@@ -3,6 +3,7 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { initializeFirestore } from 'firebase/firestore';
+import { getFunctions } from 'firebase/functions';
 
 const firebaseConfig = {
     apiKey: 'AIzaSyCe88mPhC6eM0ydU8umlhJi46fbnKyYWXM',
@@ -17,3 +18,4 @@ export const fbApp = initializeApp(firebaseConfig);
 export const auth = getAuth(fbApp);
 // تجاهل الحقول الفاضية (undefined) بدل ما الكتابة تفشل: الحقول الاختيارية زي صورة الجهاز ممكن تبقى فاضية.
 export const db = initializeFirestore(fbApp, { ignoreUndefinedProperties: true });
+export const functions = getFunctions(fbApp, 'us-central1');
