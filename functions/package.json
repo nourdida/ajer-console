@@ -1,0 +1,22 @@
+{
+  "name": "ajer-console-functions",
+  "private": true,
+  "description": "Firebase Cloud Functions for AI image analysis and identity verification using Gemini API",
+  "scripts": {
+    "build": "tsc",
+    "build:watch": "tsc --watch",
+    "serve": "npm run build && firebase emulators:start --only functions",
+    "deploy": "firebase deploy --only functions"
+  },
+  "engines": {
+    "node": "20"
+  },
+  "main": "lib/index.js",
+  "dependencies": {
+    "firebase-admin": "^13.2.0",
+    "firebase-functions": "^6.3.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}
