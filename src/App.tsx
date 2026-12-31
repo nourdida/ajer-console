@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { LiveCapture } from './LiveCapture';
-import { readFaceFromImage, faceDistance, MATCH_STRONG } from './verify';
+import { readFaceFromImage, assessImageClarity, faceDistance, MATCH_STRONG, MATCH_RETRY, type ImageClarity } from './verify';
 import {
     useAuthUser, useProfile, useDevices, useOrders, useMyChats, useMessages, useComplaints, useAllUsers,
     fbSignUp, fbSignIn, fbSignOut, fbResetPassword, fbSaveProfile, fbAddDevice, fbUpdateDevice, fbDeleteDevice, useExactLocations,
     fbCreateOrder, fbUpdateOrder, fbCancelOrder, fbOpenChat, fbSendMessage, fbAddComplaint, fbCloseComplaint, fbDeleteUser, fbSetVerification,
+    fbVerifyIdentityImage, fbCompareIdentityImages,
     authErrorAr, dmChannelId, orderChannelId, ORDER_BUSY,
-    type DeviceDoc, type OrderDoc, type ReviewEntry, type OrderStatus, type ChatDoc, type ProfileDoc, type AdminUserDoc, type ComplaintDoc,
+    type DeviceDoc, type OrderDoc, type ReviewEntry, type OrderStatus, type ChatDoc, type ProfileDoc, type AdminUserDoc, type ComplaintDoc, type AiVerificationMeta,
 } from './fb';
 import themeConfig from '../theme.js';
 import 'leaflet/dist/leaflet.css';
@@ -39,7 +40,7 @@ type ConsoleListing = {
 type Request = { id: string; listingNumber: number; title: string; owner: string; days: number; rent: number; deposit: number; fromMs?: number; deliveryFee?: number; promo?: string; discount?: number; payMethod?: string };
 type BookingRange = { listingNumber: number; fromMs: number; days: number };
 type CondState = { checks: boolean[]; photos: string[] };
-type UserProfile = { name: string; age: string; phone: string; avatar: string; address: string; photo?: string; idPhoto?: string; idPhotoBack?: string; selfie?: string; verificationStatus?: 'verified' | 'pending_review' | 'rejected' };
+type UserProfile = { name: string; age: string; phone: string; avatar: string; address: string; photo?: string; idPhoto?: string; idPhotoBack?: string; selfie?: string; verificationStatus?: 'verified' | 'pending_review' | 'rejected'; aiVerification?: AiVerificationMeta };
 type ChatMsg = { me: boolean; text: string };
 type Complaint = { id: string; from: string; subject: string; detail: string; status: string; date: string };
 type AdminUser = { id: string; name: string; phone: string; area: string; age: string; joined: string; status: string; listings: number; rentals: number };
@@ -1346,48 +1347,148 @@ function ProfileForm({ initial, submitLabel, onSave, onBack, skipMatch }: { init
     const [camFor, setCamFor] = useState<null | 'selfie' | 'idFront' | 'idBack'>(null);
 
     const [busy, setBusy] = useState(false);
+    const [statusMsg, setStatusMsg] = useState('');
+    const [aiMeta, setAiMeta] = useState<Partial<AiVerificationMeta>>({});
     const retriesRef = useRef(0);
     const pickProfilePhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
         const f = e.target.files && e.target.files[0];
         if (!f) return;
         fileToSmallDataUrl(f, 480, setPhoto);
     };
-    const readFace = (url: string) => new Promise<Awaited<ReturnType<typeof readFaceFromImage>>>((resolve) => {
+    const loadImg = (url: string) => new Promise<HTMLImageElement | null>((resolve) => {
         const img = new Image();
-        img.onload = () => { readFaceFromImage(img).then(resolve); };
-        img.onerror = () => resolve({ count: 0, descriptor: null });
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
         img.src = url;
     });
-    const failCounts = useRef({ selfie: 0, idFront: 0 });
+    const failCounts = useRef({ selfie: 0, idFront: 0, idBack: 0 });
     const [needsReview, setNeedsReview] = useState(false);
     const errRef = useRef<HTMLDivElement | null>(null);
+    const statusRef = useRef<HTMLDivElement | null>(null);
     useEffect(() => { if (error) errRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, [error]);
+    useEffect(() => { if (statusMsg && busy) statusRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, [statusMsg, busy]);
     const MAX_PHOTO_FAILS = 3; // بعدها نقبل الصورة والإدارة تراجعها يدوي بدل ما المستخدم يتقفل
     const onCamDone = async (which: 'selfie' | 'idFront' | 'idBack', url: string) => {
         setCamFor(null);
-        if (which === 'idBack') { setIdPhotoBack(url); return; }
-        setBusy(true); setError('');
-        const read = await readFace(url);
-        setBusy(false);
-        if (which === 'selfie') {
-            if (read.count > 1) { setError('صوّر نفسك لوحدك من غير حد جنبك.'); return; }
-            if (read.descriptor) { setSelfie(url); setSelfieDesc(read.descriptor); failCounts.current.selfie = 0; return; }
-            failCounts.current.selfie += 1;
-            if (failCounts.current.selfie >= MAX_PHOTO_FAILS) { setSelfie(url); setSelfieDesc(null); setNeedsReview(true); setError(''); return; }
+        setBusy(true);
+        setError('');
+        // رسالة مطمئنة أول ما تتلقط الصورة: الأكونت بتاعك هيبدأ يجهز وبعدين بنراجع الصورة وتفاصيلها بدقة.
+        setStatusMsg('تمام! الأكونت بتاعك هيبدأ يجهز — بنراجع الصورة وتفاصيلها دلوقتي...');
+        try {
+            const img = await loadImg(url);
+            const clarity: ImageClarity = img
+                ? assessImageClarity(img)
+                : { status: 'unreadable', brightness: 0, sharpness: 0, glareRatio: 0, reasonAr: 'الصورة مش مقروءة خالص، جرّب تصوّر تاني.' };
+
+            // لو الصورة مش واضحة خالص من البداية، نبلّغه فوراً بدل ما نضيّع وقته.
+            if (clarity.status === 'unreadable') {
+                setError(clarity.reasonAr);
+                setStatusMsg('');
+                return;
+            }
+
+            if (which === 'idBack') {
+                setStatusMsg('الأكونت بتاعك هيبدأ يجهز — الذكاء الاصطناعي بيتأكد من تفاصيل ضهر البطاقة...');
+                const ai = await fbVerifyIdentityImage('idBack', url);
+                if (ai) {
+                    setAiMeta((prev) => ({ ...prev, idBack: ai.summaryAr }));
+                    if (ai.decision === 'retake_unclear') {
+                        const hint = ai.hintsAr[0] ? ` ${ai.hintsAr[0]}` : '';
+                        setError(`${ai.summaryAr || 'صورة ضهر البطاقة مش واضحة كفاية.'}${hint}`);
+                        setStatusMsg('');
+                        return;
+                    }
+                    if (ai.decision === 'needs_review') setNeedsReview(true);
+                }
+                setIdPhotoBack(url);
+                failCounts.current.idBack = 0;
+                setStatusMsg(ai?.summaryAr ? `اتحفظت · ${ai.summaryAr}` : 'تمام! اتحفظت صورة ضهر البطاقة وحسابك بيكمل تجهيز.');
+                return;
+            }
+
+            setStatusMsg(
+                which === 'selfie'
+                    ? 'الأكونت بتاعك هيبدأ يجهز — بنراجع تفاصيل السيلفي وبنطابق الإضاءة والملامح...'
+                    : 'الأكونت بتاعك هيبدأ يجهز — بنحاول نتعرف على وش البطاقة بكل تفاصيلها (حتى مع اللمعة أو الميل)...'
+            );
+
+            const [read, ai] = await Promise.all([
+                img ? readFaceFromImage(img, which === 'idFront') : Promise.resolve({ count: 0, descriptor: null }),
+                fbVerifyIdentityImage(which, url),
+            ]);
+
+            if (ai) {
+                setAiMeta((prev) => ({
+                    ...prev,
+                    [which]: ai.summaryAr,
+                    ...(ai.extractedName ? { extractedName: ai.extractedName } : {}),
+                    ...(ai.nationalIdLast4 ? { nationalIdLast4: ai.nationalIdLast4 } : {}),
+                }));
+            }
+
+            // لو الذكاء الاصطناعي أكد إن الصورة مش واضحة خالص أو غلط تماماً
+            if (ai?.decision === 'retake_unclear') {
+                failCounts.current[which] += 1;
+                if (failCounts.current[which] < MAX_PHOTO_FAILS) {
+                    const hint = ai.hintsAr[0] ? ` ${ai.hintsAr[0]}` : '';
+                    setError(`${ai.summaryAr || 'الصورة مش واضحة كفاية.'}${hint}`);
+                    setStatusMsg('');
+                    return;
+                }
+                setNeedsReview(true);
+            }
+
+            if (which === 'selfie') {
+                if (read.count > 1 && ai?.decision !== 'accepted') {
+                    setError('صوّر نفسك لوحدك من غير حد جنبك.');
+                    setStatusMsg('');
+                    return;
+                }
+                if (read.descriptor || ai?.decision === 'accepted' || ai?.decision === 'needs_review') {
+                    setSelfie(url);
+                    setSelfieDesc(read.descriptor);
+                    failCounts.current.selfie = 0;
+                    if (!read.descriptor && ai?.decision !== 'accepted') setNeedsReview(true);
+                    setStatusMsg(ai?.summaryAr ? `اتحفظت · ${ai.summaryAr}` : 'تمام! اتحفظ السيلفي وحسابك بيكمل تجهيز.');
+                    return;
+                }
+                failCounts.current.selfie += 1;
+                if (failCounts.current.selfie >= MAX_PHOTO_FAILS) {
+                    setSelfie(url); setSelfieDesc(null); setNeedsReview(true); setError('');
+                    setStatusMsg('اتحفظ السيلفي وهيتراجع مع تجهيز حسابك.');
+                    return;
+                }
+                setError(read.count === 0
+                    ? 'مش لاقيين وشك في السيلفي: خلي وشك جوه الدايرة وفي نور كويس وجرب تاني.'
+                    : 'السيلفي مش واضحة كفاية: ثبّت الموبايل وقرّب وشك من الدايرة وجرب تاني.');
+                setStatusMsg('');
+                return;
+            }
+
+            // وش البطاقة: بنحاول نقبل أوضح صورة ممكنة أو نبعتها للمراجعة بدل الرفض المتكرر
+            if (read.descriptor || ai?.decision === 'accepted' || ai?.decision === 'needs_review') {
+                setIdPhoto(url);
+                setIdDesc(read.descriptor);
+                failCounts.current.idFront = 0;
+                if (!read.descriptor && ai?.decision !== 'accepted') setNeedsReview(true);
+                setStatusMsg(ai?.summaryAr ? `اتحفظت · ${ai.summaryAr}` : 'تمام! اتحفظ وش البطاقة وحسابك بيكمل تجهيز.');
+                return;
+            }
+            failCounts.current.idFront += 1;
+            if (failCounts.current.idFront >= MAX_PHOTO_FAILS) {
+                setIdPhoto(url); setIdDesc(null); setNeedsReview(true); setError('');
+                setStatusMsg('اتحفظ وش البطاقة وهيتراجع مع تجهيز حسابك.');
+                return;
+            }
             setError(read.count === 0
-                ? 'مش لاقيين وشك في السيلفي: خلي وشك جوه الدايرة وفي نور كويس وجرب تاني.'
-                : 'السيلفي مش واضحة كفاية: ثبّت الموبايل وقرّب وشك من الدايرة وجرب تاني.');
-            return;
+                ? 'مش لاقيين الوش على البطاقة: قرّب الكاميرا من صورتك في البطاقة وخليها في نور كويس من غير لمعة.'
+                : 'صورة الوش في البطاقة مش واضحة كفاية: قرّب أكتر وتجنّب اللمعة وجرب تاني.');
+            setStatusMsg('');
+        } finally {
+            setBusy(false);
         }
-        // وش البطاقة: بنقبل أوضح وش حتى لو فيه وشوش تانية في الخلفية
-        if (read.descriptor) { setIdPhoto(url); setIdDesc(read.descriptor); failCounts.current.idFront = 0; return; }
-        failCounts.current.idFront += 1;
-        if (failCounts.current.idFront >= MAX_PHOTO_FAILS) { setIdPhoto(url); setIdDesc(null); setNeedsReview(true); setError(''); return; }
-        setError(read.count === 0
-            ? 'مش لاقيين الوش على البطاقة: قرّب الكاميرا من صورتك في البطاقة وخليها في نور كويس من غير لمعة.'
-            : 'صورة الوش في البطاقة مش واضحة كفاية: قرّب أكتر وتجنّب اللمعة وجرب تاني.');
     };
-    const save = () => {
+    const save = async () => {
         const a = parseInt(age, 10);
         if (name.trim().length < 2) { setError('اكتب اسمك الأول.'); return; }
         if (!Number.isFinite(a) || a < 10 || a > 100) { setError('اكتب سنك بالأرقام.'); return; }
@@ -1399,24 +1500,49 @@ function ProfileForm({ initial, submitLabel, onSave, onBack, skipMatch }: { init
             if (!idPhoto || !idPhotoBack) { setError('صوّر البطاقة وش وضهر بالكاميرا، الاتنين مطلوبين للأمان.'); return; }
             setError('');
             let verificationStatus: UserProfile['verificationStatus'] = 'verified';
-            // صورة اتقبلت من غير بصمة وجه واضحة (بعد محاولات كتير): الإدارة تراجعها يدوي بدل ما المستخدم يتقفل.
+            let matchNote = aiMeta.matchNote;
+            // صورة اتقبلت من غير بصمة وجه واضحة أو بتوصية مراجعة: الإدارة تراجعها يدوي بدل ما المستخدم يتقفل.
             if (!skipMatch && needsReview) verificationStatus = 'pending_review';
             // حساب الإدارة معفى من باب المراجعة: مطابقة ضعيفة متقفلش عليه.
-            else if (!skipMatch && selfieDesc && idDesc && faceDistance(selfieDesc, idDesc) > MATCH_STRONG) {
-                if (retriesRef.current < 2) {
-                    retriesRef.current += 1;
-                    setSelfie(''); setSelfieDesc(null);
-                    setError('السيلفي مش مطابقة لصورة البطاقة. صوّر سيلفي تاني في نور كويس ووشك مستقيم.');
-                    return;
+            else if (!skipMatch && selfieDesc && idDesc) {
+                const dist = faceDistance(selfieDesc, idDesc);
+                if (dist > MATCH_STRONG) {
+                    setBusy(true);
+                    setStatusMsg('الأكونت بتاعك هيبدأ يجهز — بنراجع مطابقة السيلفي مع البطاقة بالذكاء الاصطناعي...');
+                    const aiCmp = await fbCompareIdentityImages(selfie, idPhoto);
+                    setBusy(false);
+                    if (aiCmp) {
+                        matchNote = aiCmp.summaryAr;
+                        if (aiCmp.match === 'strong') {
+                            verificationStatus = 'verified';
+                        } else if (aiCmp.match === 'mismatch' && retriesRef.current < 2) {
+                            retriesRef.current += 1;
+                            setSelfie(''); setSelfieDesc(null); setStatusMsg('');
+                            setError(aiCmp.summaryAr || 'السيلفي مش مطابقة لصورة البطاقة. صوّر سيلفي تاني في نور كويس ووشك مستقيم.');
+                            return;
+                        } else {
+                            verificationStatus = 'pending_review';
+                        }
+                    } else if (dist > MATCH_RETRY && retriesRef.current < 2) {
+                        retriesRef.current += 1;
+                        setSelfie(''); setSelfieDesc(null); setStatusMsg('');
+                        setError('السيلفي مش مطابقة لصورة البطاقة. صوّر سيلفي تاني في نور كويس ووشك مستقيم.');
+                        return;
+                    } else {
+                        verificationStatus = 'pending_review';
+                    }
                 }
-                verificationStatus = 'pending_review';
             }
-            onSave({ name: name.trim(), age: String(a), phone: phone.trim(), avatar: AVATARS[0], address: address.trim(), photo, selfie, idPhoto, idPhotoBack, verificationStatus });
+            const aiVerification: AiVerificationMeta | undefined =
+                (aiMeta.selfie || aiMeta.idFront || aiMeta.idBack || matchNote || aiMeta.nationalIdLast4 || aiMeta.extractedName)
+                    ? { ...aiMeta, ...(matchNote ? { matchNote } : {}), checkedAt: Date.now() }
+                    : undefined;
+            onSave({ name: name.trim(), age: String(a), phone: phone.trim(), avatar: AVATARS[0], address: address.trim(), photo, selfie, idPhoto, idPhotoBack, verificationStatus, ...(aiVerification ? { aiVerification } : {}) });
             return;
         }
         // تعديل: البطاقة والسيلفي ثابتين زي ما اتسجلوا يوم إنشاء الحساب
         setError('');
-        onSave({ name: name.trim(), age: String(a), phone: phone.trim(), avatar: initial.avatar, address: address.trim(), photo, selfie: initial.selfie, idPhoto: initial.idPhoto, idPhotoBack: initial.idPhotoBack, verificationStatus: initial.verificationStatus });
+        onSave({ name: name.trim(), age: String(a), phone: phone.trim(), avatar: initial.avatar, address: address.trim(), photo, selfie: initial.selfie, idPhoto: initial.idPhoto, idPhotoBack: initial.idPhotoBack, verificationStatus: initial.verificationStatus, ...(initial.aiVerification ? { aiVerification: initial.aiVerification } : {}) });
     };
     const camSvg = <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="7" width="18" height="13" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M8.5 7 10 4.5h4L15.5 7"/></svg>;
     return <div className="nd-page">
@@ -1463,13 +1589,13 @@ function ProfileForm({ initial, submitLabel, onSave, onBack, skipMatch }: { init
                 </div>
             </div>}
             {initial && <div className="nd-note" style={{ textAlign: 'center' }}>بطاقتك وسيلفي التحقق ثابتين من يوم إنشاء الحساب ومبيتغيروش من هنا.</div>}
-            {busy && <div className="nd-note" style={{ textAlign: 'center' }}>بنفحص الصورة...</div>}
+            {(busy || statusMsg) && <div ref={statusRef} className="nd-card" style={{ textAlign: 'center', fontSize: 13, lineHeight: 1.6, color: 'var(--nd-acctext)' }}>{statusMsg || 'تمام! الأكونت بتاعك هيبدأ يجهز — بنراجع الصورة وتفاصيلها...'}</div>}
             {error && <div className="nd-err" ref={errRef}>{error}</div>}
             <div className="nd-note" style={{ textAlign: 'center' }}>صورتك بتطمن أصحاب الأجهزة إنك شخص حقيقي، وسيلفي التحقق والبطاقة مبيشوفهمش أي مستخدم - إدارة التطبيق بس.</div>
         </div>
-        {camFor === 'selfie' && <LiveCapture title="سيلفي التحقق" hint="هنطلب منك تبص يمين وشمال عشان نتأكد إنك شخص حقيقي" facing="user" liveness maxW={640} onDone={(url) => onCamDone('selfie', url)} onClose={() => setCamFor(null)} />}
-        {camFor === 'idFront' && <LiveCapture title="وش البطاقة" hint="صوّر وش البطاقة كامل وواضح في نور كويس، وقرّب من صورتك" facing="environment" maxW={896} onDone={(url) => onCamDone('idFront', url)} onClose={() => setCamFor(null)} />}
-        {camFor === 'idBack' && <LiveCapture title="ضهر البطاقة" hint="صوّر ضهر البطاقة كامل" facing="environment" maxW={896} onDone={(url) => onCamDone('idBack', url)} onClose={() => setCamFor(null)} />}
+        {camFor === 'selfie' && <LiveCapture title="سيلفي التحقق" hint="هنطلب منك تبص يمين وشمال عشان نتأكد إنك شخص حقيقي" facing="user" liveness maxW={800} onDone={(url) => onCamDone('selfie', url)} onClose={() => setCamFor(null)} />}
+        {camFor === 'idFront' && <LiveCapture title="وش البطاقة" hint="صوّر وش البطاقة كامل وواضح في نور كويس، وقرّب من صورتك" facing="environment" maxW={1280} onDone={(url) => onCamDone('idFront', url)} onClose={() => setCamFor(null)} />}
+        {camFor === 'idBack' && <LiveCapture title="ضهر البطاقة" hint="صوّر ضهر البطاقة كامل" facing="environment" maxW={1280} onDone={(url) => onCamDone('idBack', url)} onClose={() => setCamFor(null)} />}
         <div className="nd-bottombar">
             <button type="button" className="nd-btn" onClick={save} disabled={busy}>{submitLabel}</button>
         </div>
@@ -1757,6 +1883,10 @@ function AdminPage({ users, complaints, orders, devices, onCloseComplaint, onDel
                             {u.idPhoto ? <img src={u.idPhoto} alt="وش البطاقة" style={{ width: '100%', borderRadius: 12 }} /> : <div className="nd-note">—</div>}
                         </div>
                     </div>
+                    {u.aiVerification && <div className="nd-note" style={{ marginTop: 8, padding: '8px 10px', borderRadius: 10, background: 'rgba(255,255,255,.04)', lineHeight: 1.6 }}>
+                        <b>ملخص مراجعة AI:</b>{' '}
+                        {[u.aiVerification.extractedName && `الاسم بالبطاقة: ${u.aiVerification.extractedName}`, u.aiVerification.nationalIdLast4 && `آخر 4 أرقام: ${u.aiVerification.nationalIdLast4}`, u.aiVerification.idFront, u.aiVerification.selfie, u.aiVerification.matchNote].filter(Boolean).join(' · ')}
+                    </div>}
                     <div className="nd-row" style={{ gap: 11, marginTop: 10 }}>
                         <button type="button" className="nd-btn" style={{ flex: 1, padding: 10 }} onClick={() => onSetVerification(u.id, 'verified')}>قبول التوثيق</button>
                         <button type="button" className="nd-btn2" style={{ flex: 1, padding: 10, color: '#ff6b6b' }} onClick={() => onSetVerification(u.id, 'rejected')}>رفض</button>
@@ -2065,7 +2195,7 @@ export function App() {
 
     const uid = user ? user.uid : '';
     const orders = ordersAll || [];
-    const profile: UserProfile | null = profileDoc ? { name: profileDoc.name, age: profileDoc.age, phone: profileDoc.phone, avatar: profileDoc.avatar, address: profileDoc.address, photo: profileDoc.photo, idPhoto: profileDoc.idPhoto, idPhotoBack: profileDoc.idPhotoBack, selfie: profileDoc.selfie, verificationStatus: profileDoc.verificationStatus } : null;
+    const profile: UserProfile | null = profileDoc ? { name: profileDoc.name, age: profileDoc.age, phone: profileDoc.phone, avatar: profileDoc.avatar, address: profileDoc.address, photo: profileDoc.photo, idPhoto: profileDoc.idPhoto, idPhotoBack: profileDoc.idPhotoBack, selfie: profileDoc.selfie, verificationStatus: profileDoc.verificationStatus, aiVerification: profileDoc.aiVerification } : null;
     const devList = devices || [];
     const realListings: ConsoleListing[] = devList.map((d, i) => ({
         id: d.id, number: 100 + (devList.length - i), kind: d.kind, title: d.title, owner: d.ownerName, ownerId: d.ownerId,
