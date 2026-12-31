@@ -2,11 +2,39 @@
 // وضع liveness (السيلفي): بيطلب يبص يمين وشمال قبل ما يلقط عشان يتأكد إن قدامه شخص حقيقي.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { loadFaceModels, readLiveFace, faceTurnRatio } from './verify';
+import { loadFaceModels, readLiveFace, faceTurnRatio, assessImageClarity } from './verify';
 import { HeadTurnTracker } from './turn';
 
 // نسخة الاختبار الداخلية (SHOT) بس اللي فيها زرار التقاط يدوي مع وضع الـ liveness، عشان نقدر نختبر الفلو آليا.
 const SHOT = import.meta.env.VITE_SHOT === '1';
+
+// سقف حجم كل صورة (حروف الداتا URL): السيلفي + وش وضهر البطاقة مع بعض لازم يفضلوا
+// تحت حد مستند فايرستور (١ ميجا) بهامش أمان، فبنعيد الترميز بجودة أقل لحد ما الصورة تدخل في السقف.
+const SELFIE_MAX_BYTES = 130 * 1024;
+const SELFIE_MAX_W = 720;
+const ID_MAX_W = 1024;
+const ID_SHOT_MAX_BYTES = 280 * 1024;
+
+function encodeJpegUnderBudget(canvas: HTMLCanvasElement, maxBytes: number): string {
+    let url = canvas.toDataURL('image/jpeg', 0.85);
+    if (url.length <= maxBytes) return url;
+    for (const q of [0.75, 0.65, 0.55, 0.45]) {
+        url = canvas.toDataURL('image/jpeg', q);
+        if (url.length <= maxBytes) return url;
+    }
+    // لسه كبيرة: بنصغر الأبعاد بالتدريج وبعدها بنعيد المحاولة
+    let w = canvas.width, h = canvas.height;
+    for (let i = 0; i < 4 && url.length > maxBytes; i++) {
+        w = Math.round(w * 0.85); h = Math.round(h * 0.85);
+        const c2 = document.createElement('canvas');
+        c2.width = w; c2.height = h;
+        const ctx = c2.getContext('2d');
+        if (!ctx) break;
+        ctx.drawImage(canvas, 0, 0, w, h);
+        url = c2.toDataURL('image/jpeg', 0.7);
+    }
+    return url;
+}
 
 export function LiveCapture({ title, hint, facing, liveness, maxW, onDone, onClose }: {
     title: string; hint: string; facing: 'user' | 'environment'; liveness?: boolean; maxW: number;
@@ -71,13 +99,22 @@ export function LiveCapture({ title, hint, facing, liveness, maxW, onDone, onClo
 
     const capture = () => {
         const v = videoRef.current; if (!v || !v.videoWidth) return;
-        const scale = Math.min(1, maxW / v.videoWidth);
+        // دقة أعلى للبطاقة: وش البطاقة المصري صغير، فبنصوّر بعرض أكبر من القديم (مع سقف الحجم تحت)
+        const targetW = Math.max(maxW, facing === 'user' ? SELFIE_MAX_W : ID_MAX_W);
+        const scale = Math.min(1, targetW / v.videoWidth);
         const c = document.createElement('canvas');
         c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
         const ctx = c.getContext('2d'); if (!ctx) return;
         if (facing === 'user') { ctx.translate(c.width, 0); ctx.scale(-1, 1); }
         ctx.drawImage(v, 0, 0, c.width, c.height);
-        setShotUrl(c.toDataURL('image/jpeg', 0.72));
+        // البطاقة بس: فحص وضوح قبل ما نقبل اللقطة، عشان السبب يتقال فورًا (مظلمة/لمعة/مهزوزة)
+        // من غير ما المستخدم يخرج من الكاميرا ويستنى محاولات التعرف تفشل.
+        if (facing !== 'user') {
+            const clarity = assessImageClarity(c);
+            if (clarity.status === 'unreadable') { setErr(clarity.reasonAr); return; }
+        }
+        setShotUrl(encodeJpegUnderBudget(c, facing === 'user' ? SELFIE_MAX_BYTES : ID_SHOT_MAX_BYTES));
+        setErr('');
         setPhase('shot');
     };
 
