@@ -218,3 +218,10 @@ html { scrollbar-width:none; }
 .nd-splash { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; background: #0B0920; opacity: 1; transition: opacity .45s ease; }
 .nd-splash.out { opacity: 0; pointer-events: none; }
 .nd-splash-mark { filter: drop-shadow(0 0 42px rgba(199,36,177,.45)); }
+
+/* أيام عدّت: باهتة وبحدود متقطعة، مختلفة عن المحجوز (اللي عليه خط) */
+.nexus-cal .nexus-cal-day.is-past { opacity: .38; text-decoration: none; background: transparent; border: 1px dashed var(--nd-line); }
+.nexus-dot-past { background: var(--nd-line); }
+/* مؤشر تحميل بسيط لشاشة التجهيز */
+.nd-spin { width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--nd-line); border-top-color: var(--nd-acc2); animation: nd-spin 1s linear infinite; }
+@keyframes nd-spin { to { transform: rotate(360deg); } }

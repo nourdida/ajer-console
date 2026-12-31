@@ -258,13 +258,13 @@ function ChatDialog({ name, suggestions, onClose, channelId, meUid, meName }: { 
             <div><b style={{ fontSize: 15 }}>{name}</b><div className="nd-note">{real ? 'شات مباشر على السيرفر' : 'محادثة'}</div></div>
             <div style={{ flex: 1 }} />
         </div>
-        <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: '18px 22px 190px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: '18px 22px 220px', display: 'flex', flexDirection: 'column', gap: 10 }}>
             {real && live === undefined && <div className="nd-note">بنحمّل الرسايل من السيرفر...</div>}
             {real && live !== undefined && live.length === 0 && <div className="nd-note">مفيش رسايل لسه. اكتب أول رسالة.</div>}
             {bubbles.map((m, i) => <div key={i} className={`nd-msg ${m.me ? 'me' : 'in'}`}>{m.text}</div>)}
         </div>
-        {suggestions && suggestions.length > 0 && <div style={{ position: 'fixed', bottom: 86, left: 22, right: 22, display: 'flex', gap: 8, overflowX: 'auto', zIndex: 61, scrollbarWidth: 'none' }}>
-            {suggestions.map(s => <button key={s} type="button" className="nd-chip2" style={{ cursor: 'pointer', border: 0, fontFamily: 'inherit', flex: 'none' }} onClick={() => sendText(s)}>{s}</button>)}
+        {suggestions && suggestions.length > 0 && <div style={{ position: 'fixed', bottom: 82, left: 16, right: 16, display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-start', gap: 8, zIndex: 61 }}>
+            {suggestions.map(s => <button key={s} type="button" className="nd-chip2" style={{ cursor: 'pointer', border: 0, fontFamily: 'inherit', flex: '0 0 auto', maxWidth: '100%', whiteSpace: 'normal', textAlign: 'right', lineHeight: 1.4 }} onClick={() => sendText(s)}>{s}</button>)}
         </div>}
         <div className="nd-chatbar">
             <button type="button" className="nd-send" onClick={send} aria-label="ابعت"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg></button>
@@ -410,6 +410,9 @@ function Home({ consoles, profile, onOpenConsole, adminEntry }: { consoles: Cons
                 <button type="button" className="nd-linklike" style={{ color: 'var(--nd-mut)', fontWeight: 600 }} onClick={() => setSheetOpen(true)}>{filter ? 'غيّر الفلتر' : 'شوف الكل'}</button>
             </span>
         </div>
+        {hero && rest.length === 0 && <div className="nd-pad"><div className="nd-card nd-note" style={{ fontSize: 13 }}>
+            مفيش إعلانات تانية غير الجهاز اللي فوق. دوس "شوف الكل" تتصفح كل الإعلانات المتاحة، أو نزّل جهازك انت.
+        </div></div>}
         {!hero && <div className="nd-pad"><div className="nd-card nd-note" style={{ fontSize: 13 }}>
             {filter ? 'مفيش أجهزة بالفلتر ده. جرّب فلتر تاني، أو أضف جهازك أنت.' : 'لسه مفيش إعلانات منشورة. كون أول واحد ينزل جهازه: دوس + تحت.'}
         </div></div>}
@@ -425,12 +428,14 @@ function Home({ consoles, profile, onOpenConsole, adminEntry }: { consoles: Cons
         <div className="nd-pad" style={{ paddingBottom: 120 }}>
             <div className="nd-note" style={{ textAlign: 'center', marginTop: 14 }}>كل الإعلانات هنا حقيقية من مستخدمين زيك، متصلة بالسيرفر لحظة بلحظة، والدفع كاش عند الاستلام مع المندوب.</div>
         </div>
-        {sheetOpen && <div className="nd-overlay" role="dialog" aria-modal="true" aria-label="فلتر الإعلانات" onClick={() => setSheetOpen(false)}>
-            <div className="nd-card" style={{ margin: '120px 22px 0', display: 'flex', flexDirection: 'column', gap: 12 }} onClick={e => e.stopPropagation()}>
+        {sheetOpen && <div className="nd-overlay" role="dialog" aria-modal="true" aria-label="فلتر الإعلانات" style={{ background: 'rgba(6,4,20,.62)', display: 'flex', alignItems: 'flex-end' }} onClick={() => setSheetOpen(false)}>
+            <div className="nd-card" style={{ margin: 0, width: '100%', borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 96px)', display: 'flex', flexDirection: 'column', gap: 10 }} onClick={e => e.stopPropagation()}>
                 <b style={{ fontSize: 15 }}>فلتر الإعلانات</b>
+                <div className="nd-note" style={{ marginTop: 2 }}>نوع الجهاز</div>
                 <div className="nd-seg">
                     {['الكل', 'PS5', 'PS4', 'Xbox'].map(k => <button key={k} type="button" className={(k === 'الكل' ? !filter?.kind : filter?.kind === k) ? 'on' : ''} onClick={() => setFilter(f => k === 'الكل' ? (f?.area ? { area: f.area } : null) : { kind: k, area: f?.area })}>{k}</button>)}
                 </div>
+                <div className="nd-note" style={{ marginTop: 4 }}>المنطقة</div>
                 <div className="nd-seg">
                     {(['الكل', 'زايد', 'أكتوبر'] as const).map(a => <button key={a} type="button" className={(a === 'الكل' ? !filter?.area : filter?.area === a) ? 'on' : ''} onClick={() => setFilter(f => a === 'الكل' ? (f?.kind ? { kind: f.kind } : null) : { kind: f?.kind, area: a })}>{a === 'الكل' ? 'الكل' : areaName(a)}</button>)}
                 </div>
@@ -460,7 +465,10 @@ function GuideDialog({ onClose }: { onClose: () => void }) {
 
 function AvailabilityCalendar({ busy, fromMs, days, onPick }: { busy: Set<number>; fromMs: number | null; days: number; onPick?: (ms: number) => void }) {
     const today = dayStamp(Date.now());
+    const [monthShift, setMonthShift] = useState(0);
     const base = new Date(today);
+    base.setDate(1);
+    base.setMonth(base.getMonth() + monthShift);
     const year = base.getFullYear();
     const month = base.getMonth();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -471,8 +479,13 @@ function AvailabilityCalendar({ busy, fromMs, days, onPick }: { busy: Set<number
     const selStart = fromMs !== null ? dayStamp(fromMs) : null;
     const selEnd = selStart !== null ? selStart + days * 86400000 : null;
     const monthName = new Date(year, month, 1).toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' });
+    const navBtn: React.CSSProperties = { width: 34, height: 34, borderRadius: 11, border: '1px solid var(--nd-line)', background: 'var(--nd-card)', color: 'var(--nd-acctext)', fontSize: 16, fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 };
     return <div className="nexus-cal">
-        <div className="nexus-cal-month">{monthName}</div>
+        <div className="nexus-cal-month" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <button type="button" style={{ ...navBtn, opacity: monthShift === 0 ? .4 : 1 }} disabled={monthShift === 0} onClick={() => setMonthShift(m => Math.max(0, m - 1))} aria-label="الشهر اللي فات">‹</button>
+            <span>{monthName}</span>
+            <button type="button" style={navBtn} onClick={() => setMonthShift(m => m + 1)} aria-label="الشهر الجاي">›</button>
+        </div>
         <div className="nexus-cal-week">{['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'].map((d, i) => <span key={i}>{d}</span>)}</div>
         <div className="nexus-cal-grid">
             {cells.map((ms, i) => {
@@ -483,12 +496,13 @@ function AvailabilityCalendar({ busy, fromMs, days, onPick }: { busy: Set<number
                 const isStart = ms === selStart;
                 const cls = `nexus-cal-day${isPast ? ' is-past' : ''}${isBusy ? ' is-busy' : ''}${inRange ? ' is-inrange' : ''}${isStart ? ' is-start' : ''}`;
                 return <button key={i} type="button" className={cls} disabled={isPast || isBusy || !onPick}
-                    aria-label={`يوم ${new Date(ms).getDate()}${isBusy ? ' محجوز' : ''}`}
+                    aria-label={`يوم ${new Date(ms).getDate()}${isBusy ? ' محجوز' : isPast ? ' عدّى' : ''}`}
                     onClick={() => { if (onPick && !isPast && !isBusy) onPick(ms); }}>{new Date(ms).getDate()}</button>;
             })}
         </div>
         <div className="nexus-cal-legend">
             <span><span className="nexus-dot nexus-dot-grey" /> محجوز</span>
+            <span><span className="nexus-dot nexus-dot-past" /> يوم عدّى</span>
             <span><span className="nexus-dot nexus-dot-pinkcal" /> مدة إيجارك</span>
         </div>
     </div>;
@@ -986,7 +1000,7 @@ function RequestPage({ target, hasOpenRequest, busy, onConfirm }: { target: { ti
     };
     const photo = target.photoData || (target.photoKey || target.kind ? PHOTOS[target.photoKey || (target.kind || '').toLowerCase()] : '');
     const checkSvg = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>;
-    return <div className="nd-page" style={{ paddingBottom: 110 }}>
+    return <div className="nd-page" style={{ paddingBottom: 170 }}>
         {topbar('الحجز')}
         <div style={{ padding: '4px 22px 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div className="nd-card nd-row" style={{ justifyContent: 'flex-start' }}>
@@ -1001,7 +1015,7 @@ function RequestPage({ target, hasOpenRequest, busy, onConfirm }: { target: { ti
             </div>
             <div className="nd-card">
                 <b style={{ fontSize: 13.5, display: 'block', marginBottom: 8 }}>يوم الاستلام</b>
-                <div className="nd-note" style={{ marginBottom: 6 }}>اختار من التقويم. الأيام الرمادي محجوزة ومش بتتاختار.</div>
+                <div className="nd-note" style={{ marginBottom: 6 }}>اختار من التقويم. الأيام المشطوبة محجوزة، والأيام الباهتة اللي عدّت مش بتتاختار. استخدم الأسهم للتنقل بين الشهور.</div>
                 <AvailabilityCalendar busy={busy} fromMs={fromMs} days={days} onPick={setFromMs} />
             </div>
             {rangeHasBusy && <div className="nd-err">المدة دي فيها أيام محجوزة. قلل عدد الأيام أو اختار يوم بداية تاني.</div>}
@@ -1019,7 +1033,7 @@ function RequestPage({ target, hasOpenRequest, busy, onConfirm }: { target: { ti
                 {promo
                     ? <div className="nd-row" style={{ padding: '12px 0 4px' }}><div style={{ color: 'var(--nd-acctext)', fontWeight: 700 }}>{promo}</div><span className="nd-chip2 ok">اتطبق −{Math.round((PROMO_CODES[promo] || 0) * 100)}٪؜</span></div>
                     : <div className="nd-row" style={{ gap: 8, paddingBottom: 4 }}>
-                        <input className="nd-input" dir="ltr" placeholder="NEXUS10" value={promoInput} onChange={e => setPromoInput(e.target.value)} aria-label="كود الخصم" style={{ flex: 1 }} />
+                        <input className="nd-input" dir="ltr" placeholder="اكتب الكود هنا" value={promoInput} onChange={e => setPromoInput(e.target.value)} aria-label="كود الخصم" style={{ flex: 1 }} />
                         <button type="button" className="nd-btn2" style={{ padding: '10px 18px', flex: 'none' }} onClick={applyPromo}>طبق</button>
                     </div>}
                 {promoError && <div className="nd-err" style={{ marginBottom: 8 }}>{promoError}</div>}
@@ -1044,7 +1058,7 @@ function RequestPage({ target, hasOpenRequest, busy, onConfirm }: { target: { ti
             <div className="nd-note" style={{ textAlign: 'center' }}>الدفع {payMethod === 'كاش عند الاستلام' ? 'كاش' : payMethod} عند الاستلام · التأمين بيرجع كامل بعد الفحص</div>
             {!ready && <div className="nd-note" style={{ textAlign: 'center' }}>اختار يوم استلام فاضي من التقويم، ووافق على التتبع وعقد الإيجار عشان تقدر تأكد.</div>}
         </div>
-        <div className="nd-bottombar" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8, ...(sendError ? { background: 'var(--nd-bg)' } : {}) }}>
+        <div className="nd-bottombar" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8, background: 'var(--nd-bg)', borderTop: '1px solid var(--nd-line)', paddingTop: 16 }}>
             {sendError && <div className="nd-err" role="alert" style={{ textAlign: 'center' }}>{sendError}</div>}
             <button type="button" className="nd-btn" style={{ flex: 1, border: 0 }} disabled={!ready || sending} onClick={submit}>{sending ? 'بنبعت الطلب...' : sendError ? 'جرب تبعت الطلب تاني' : 'أكد الحجز'}</button>
         </div>
@@ -1504,7 +1518,7 @@ function ProfilePage({ profile, myUid, email, myOrders, incoming, myListings, or
         </div>
         <div style={{ padding: '14px 22px 0', display: 'flex', flexDirection: 'column', gap: 10 }}>
             <Link className="nd-mrow" to="/orders" style={{ textDecoration: 'none' }}><div className="nd-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/></svg></div><b>طلباتي</b>{arrow}</Link>
-            <button type="button" className="nd-mrow" onClick={() => scrollTo('sec-listings')}><div className="nd-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 12h4M18 11v2"/></svg></div><b>أجهزتي للتأجير</b>{arrow}</button>
+            {myListings.length > 0 && <button type="button" className="nd-mrow" onClick={() => scrollTo('sec-listings')}><div className="nd-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 12h4M18 11v2"/></svg></div><b>أجهزتي للتأجير ({myListings.length})</b>{arrow}</button>}
             <button type="button" className="nd-mrow" onClick={() => scrollTo('sec-chats')}><div className="nd-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16v12H9l-5 4z"/></svg></div><b>المحادثات</b>{arrow}</button>
             <button type="button" className="nd-mrow" onClick={onEditProfile}><div className="nd-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></div><b>تعديل البروفايل والبطاقة</b>{arrow}</button>
             <button type="button" className="nd-mrow" onClick={onSignOut}><div className="nd-ic" style={{ color: '#ff6b6b' }}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></div><b style={{ color: '#ff6b6b' }}>تسجيل خروج</b></button>
@@ -1528,8 +1542,7 @@ function ProfilePage({ profile, myUid, email, myOrders, incoming, myListings, or
                     </div>
                 </div>)}
             </>}
-            <div id="sec-listings" />
-            {myListings.length > 0 && <>
+            {myListings.length > 0 && <div id="sec-listings">
                 {secTitle('أجهزتي للتأجير')}
                 {myListings.map(l => {
                     const active = orders.find(o => o.deviceId === l.id && ORDER_BUSY.includes(o.status));
@@ -1539,7 +1552,7 @@ function ProfilePage({ profile, myUid, email, myOrders, incoming, myListings, or
                     </div>;
                 })}
                 <div className="nd-note">الإعلان المؤجر بيختفي من صفحة الإعلانات العامة، وانت بس اللي شايفه هنا. تقدر تتبع مكان جهازك طول ما هو بره.</div>
-            </>}
+            </div>}
             <div id="sec-chats" />
             {(() => { const visibleChats = chats.filter(c => !c.id.startsWith('order_') || orders.some(o => o.id === c.id.slice(6))); return visibleChats.length > 0 && <>
                 {secTitle('المحادثات')}
@@ -1949,6 +1962,8 @@ export function App() {
     const [gateStep, setGateStep] = useState<'none' | 'password' | 'role'>('none');
     const [adminRole, setAdminRole] = useState<null | 'courier' | 'admin'>(null);
     const [errNote, setErrNote] = useState('');
+    const [toast, setToast] = useState('');
+    const showToast = (m: string) => { setToast(m); window.setTimeout(() => setToast(''), 2800); };
     const user = useAuthUser();
     // جلسة قديمة لحساب اتمسح من السيرفر: وقّع خروج فورًا وارجع لشاشة التسجيل بدل ما يعلّق على التحميل
     useEffect(() => {
@@ -1984,6 +1999,11 @@ export function App() {
     // الصفحة تبدأ دايمًا من فوق: بنصفّر مكان التمرير مع أول تحميل ومع كل تنقل بين الصفحات،
     // عشان هيدر الترحيب مايتقصّش لو المتصفح رجّع مكان تمرير قديم أو لو الحاوية (#root) كانت متزحلقة.
     const pathNow = useHashPath();
+    // شات الدعم/المحادثة بيتقفل مع أي تنقل بين الصفحات (زرار الرجوع كان بيسيبه مفتوح فوق الصفحة الجديدة).
+    const chatPathRef = useRef(pathNow);
+    useEffect(() => {
+        if (chatPathRef.current !== pathNow) { chatPathRef.current = pathNow; setChatWith(null); setTracking(null); }
+    }, [pathNow]);
     const resetScroll = () => {
         try {
             window.scrollTo(0, 0);
@@ -2220,7 +2240,9 @@ export function App() {
     const saveProfile = (p: UserProfile) => {
         if (!user) return;
         const adminEmail = (user.email || '').toLowerCase() === ADMIN_EMAIL;
-        run(fbSaveProfile(uid, { ...p, email: user.email || '', verificationStatus: adminEmail ? 'verified' : p.verificationStatus }), 'البيانات ماتحفظتش. اتأكد من النت وجرب تاني.');
+        fbSaveProfile(uid, { ...p, email: user.email || '', verificationStatus: adminEmail ? 'verified' : p.verificationStatus })
+            .then(() => showToast('اتحفظت التعديلات ✅'))
+            .catch((e) => { console.warn(e); setErrNote('البيانات ماتحفظتش. اتأكد من النت وجرب تاني.'); });
         setEditProfile(false);
     };
     const submitComplaint = (subject: string, detailText: string) => {
@@ -2238,8 +2260,9 @@ export function App() {
             <div style={{ minHeight: '72vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
                 <div className="nd-logo" style={{ width: 84, height: 84, borderRadius: 26 }}><FlowMark size={52} fill="#fff" /></div>
                 <div style={{ fontFamily: "'Helvetica Neue',Helvetica,Arial,sans-serif", fontWeight: 900, fontSize: 26, letterSpacing: 1, direction: 'ltr' }}>Nexus</div>
-                <div className="nd-note">نسخة 2.0</div>
-                <div className="nd-note">ثواني وبنجهز حسابك من السيرفر...</div>
+                <div className="nd-note">نسخة 2.1</div>
+                <div className="nd-spin" aria-label="بنجهز التطبيق" />
+                <div className="nd-note">{user ? 'بنجهز حسابك وبنوصل ببياناتك... لحظة' : 'بنجهز التطبيق... لحظة'}</div>
             </div>
             {loadStuck && <div style={{ textAlign: 'center', padding: '12px 22px 0' }}>
                 <button type="button" className="nd-btn" onClick={() => fbSignOut().catch(() => {})}>التجهيز اتأخر؟ دوس هنا وارجع لشاشة الدخول</button>
@@ -2268,6 +2291,7 @@ export function App() {
     }
     return <FileCard lang="ar" dir="rtl">
         <div className="nexus-app">
+        {toast && <div role="status" style={{ position: 'fixed', left: '50%', transform: 'translateX(-50%)', bottom: 104, zIndex: 120, background: 'var(--nd-acc2)', color: '#fff', padding: '11px 18px', borderRadius: 14, fontSize: 13.5, fontWeight: 700, boxShadow: '0 10px 26px rgba(0,0,0,.35)' }}>{toast}</div>}
         <div onPointerDown={lpStart} onPointerUp={lpCancel} onPointerMove={lpCancel} onPointerLeave={lpCancel} onPointerCancel={lpCancel}
             onContextMenu={e => { if ((e.target as HTMLElement).closest('.nd-name')) e.preventDefault(); }}>
         <Routes>
